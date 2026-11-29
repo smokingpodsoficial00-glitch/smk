@@ -489,6 +489,24 @@ async function runAllScenarios() {
   }
   assert.equal(copySet.size, 5, 'Deve alternar todas as 5 variações sem repetir dentro de um ciclo de 5');
 
+  // 6e. Teste de Forjamento Aleatório de Variação (Opção B) para cada cliente
+  const randomIndices = new Set<number>();
+  for (let k = 0; k < 25; k++) {
+    const itemRand = await createFollowUp({
+      company_id: DEFAULT_COMPANY_ID,
+      client_phone: `119999900${k}`,
+      client_name: `Cliente Teste ${k}`,
+      reason_category: 'recompra_futura',
+      target_product: 'V80 Grape',
+      scheduled_date: todayStr,
+    });
+    assert.ok(itemRand);
+    assert.ok(typeof itemRand.variation_index === 'number');
+    assert.ok(itemRand.variation_index >= 0 && itemRand.variation_index < REPLENISHMENT_COPY_VARIATIONS.length);
+    randomIndices.add(itemRand.variation_index);
+  }
+  assert.ok(randomIndices.size >= 3, 'Sistema deve forjar variações aleatórias distribuídas entre os clientes');
+
   // Confirma que offline->online ainda funciona em batch novo
   const anotherDue = (await createFollowUp({
     company_id: DEFAULT_COMPANY_ID,

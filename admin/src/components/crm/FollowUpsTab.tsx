@@ -19,6 +19,7 @@ import {
   sortFollowUpsDeterministic,
   formatFollowUpSentLabel,
   REPLENISHMENT_COPY_VARIATIONS,
+  getRandomVariationIndex,
   DEFAULT_COMPANY_ID,
   normalizeFollowUpPhone,
   generateFollowUpMessage,
@@ -708,8 +709,13 @@ export function FollowUpsTab() {
                           <Package className="size-3.5 text-emerald-400 flex-shrink-0" />
                           <span>{item.target_product || 'Pod Descartável'}</span>
                         </div>
-                        <div className="text-[11px] text-white/50 mt-0.5 font-mono">
-                          {item.target_flavor ? `Sabor: ${item.target_flavor}` : (item.reason_description ? item.reason_description.slice(0, 45) : 'Compra recente')}
+                        <div className="text-[11px] text-white/50 mt-0.5 font-mono flex items-center gap-1.5 flex-wrap">
+                          <span>{item.target_flavor ? `Sabor: ${item.target_flavor}` : (item.reason_description ? item.reason_description.slice(0, 45) : 'Compra recente')}</span>
+                          {item.reason_category === 'recompra_futura' && (
+                            <span className="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.2 rounded font-sans inline-flex items-center gap-1" title="Variação de copy sorteada pelo sistema">
+                              🎲 {REPLENISHMENT_COPY_VARIATIONS[typeof item.variation_index === 'number' ? Math.abs(item.variation_index) % REPLENISHMENT_COPY_VARIATIONS.length : (((item.id || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) + (item.send_count || 0)) % REPLENISHMENT_COPY_VARIATIONS.length)]?.title.split(':')[1]?.trim() || 'Variação'}
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -743,7 +749,9 @@ export function FollowUpsTab() {
                             onClick={() => {
                               setEditingItem(item);
                               setEditedMessage(item.whatsappMessage || generateFollowUpMessage(item));
-                              const currentIdx = (item.send_count || 0) % REPLENISHMENT_COPY_VARIATIONS.length;
+                              const currentIdx = typeof item.variation_index === 'number'
+                                ? Math.abs(item.variation_index) % REPLENISHMENT_COPY_VARIATIONS.length
+                                : (((item.id || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) + (item.send_count || 0)) % REPLENISHMENT_COPY_VARIATIONS.length);
                               setSelectedVariationIdx(currentIdx);
                             }}
                             className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 transition-colors cursor-pointer"
@@ -865,10 +873,30 @@ export function FollowUpsTab() {
             <div className="p-5 space-y-4 text-xs">
               {/* Seletor das 5 Variações Inteligentes */}
               <div className="space-y-1.5">
-                <label className="text-white/70 font-bold uppercase tracking-wider text-[11px] flex items-center justify-between">
-                  <span>Alternar entre as 5 Copies Humanizadas:</span>
-                  <span className="text-emerald-400 font-mono text-[10px]">Anti-Ban WhatsApp</span>
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-white/70 font-bold uppercase tracking-wider text-[11px]">
+                    Copies Humanizadas de Recompra:
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const randIdx = getRandomVariationIndex();
+                        setSelectedVariationIdx(randIdx);
+                        const v = REPLENISHMENT_COPY_VARIATIONS[randIdx];
+                        const newText = v.template
+                          .replace(/{{nome}}/gi, (editingItem.client_name || 'Cliente').trim().split(' ')[0])
+                          .replace(/{{produto}}/gi, editingItem.target_product || 'pod');
+                        setEditedMessage(newText);
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/20 flex items-center gap-1 transition-all cursor-pointer"
+                      title="Sortear uma nova variação aleatória para este cliente"
+                    >
+                      <span>🎲 Sortear Aleatória</span>
+                    </button>
+                    <span className="text-emerald-400 font-mono text-[10px]">Anti-Ban WhatsApp</span>
+                  </div>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5">
                   {REPLENISHMENT_COPY_VARIATIONS.map((v, i) => (
                     <button
@@ -943,15 +971,17 @@ export function FollowUpsTab() {
                       const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
                       const cleaned = editedMessage.trim();
                       await updateFollowUp(editingItem.id, {
-                        custom_message: cleaned || null
+                        custom_message: cleaned || null,
+                        variation_index: selectedVariationIdx
                       }, targetCompanyId);
                       const updatedList = followUps.map(f => {
                         if (f.id !== editingItem.id) return f;
-                        const updatedMsg = cleaned || generateFollowUpMessage({ ...f, custom_message: null });
+                        const updatedMsg = cleaned || generateFollowUpMessage({ ...f, variation_index: selectedVariationIdx, custom_message: null });
                         const phoneClean = normalizeFollowUpPhone(f.client_phone);
                         return {
                           ...f,
                           custom_message: cleaned || null,
+                          variation_index: selectedVariationIdx,
                           whatsappMessage: updatedMsg,
                           whatsappUrl: `https://wa.me/${phoneClean}?text=${encodeURIComponent(updatedMsg)}`
                         };

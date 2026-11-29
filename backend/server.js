@@ -2471,11 +2471,11 @@ const REPLENISHMENT_CYCLE_DAYS_SERVER = 21;
 const FOLLOWUP_SAFE_START_HOUR = 14;
 const FOLLOWUP_SAFE_END_HOUR = 19;
 const REPLENISHMENT_SHORT_VARIATIONS = [
-  `Salve, {{nome}}, tudo bem? Eu vi que faz um tempo desde a sua última compra do seu {{produto}}. Gostaria de já ir separando o seu?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
-  `Opa, {{nome}}, beleza? Vi aqui sua última compra do seu {{produto}}. Quer que eu já deixe o seu próximo separado?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
-  `Fala, {{nome}}, tudo certo? Já faz um tempo que você pegou seu {{produto}}. Quer dar uma olhada no catálogo pra gente separar o próximo?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
-  `E aí, {{nome}}, tranquilo? Passando pra ver se já quer ir separando seu próximo pod depois do {{produto}}.\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
-  `Salve, {{nome}}, tudo em paz? Faz um tempo da sua última compra do {{produto}}. Posso já ir separando um novo pra você?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`
+  `Salve, {{nome}}, tudo bem? Vi que faz um tempo da sua última compra do {{produto}}. Gostaria de já ir separando o próximo pra você?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
+  `Opa, {{nome}}, beleza? Seu {{produto}} já deve estar nas últimas puxadas! Quer garantir o próximo pra não ficar na mão?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
+  `Fala, {{nome}}, tudo certo? Chegaram novos sabores e reposição aqui. Bora dar uma olhada no catálogo e já deixar o seu separado?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
+  `E aí, {{nome}}, tranquilo? Passando pra ver se já quer agilizar seu próximo pod depois do {{produto}}. Conseguimos entregar rapidinho no ABC!\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
+  `Salve, {{nome}}, tudo em paz? Bateu 3 semanas da sua última compra do {{produto}}. Posso ir separando o seu sabor favorito?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`
 ];
 
 function getSPDateStr(date = new Date()) {
@@ -2509,7 +2509,10 @@ function buildServerFollowUpMessage(item) {
     return String(item.custom_message).trim();
   }
   const baseSum = String(item.id || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
-  const idx = (baseSum + (Number(item.send_count) || 0)) % REPLENISHMENT_SHORT_VARIATIONS.length;
+  const base = typeof item.variation_index === 'number' && !isNaN(item.variation_index)
+    ? Math.abs(item.variation_index)
+    : baseSum;
+  const idx = (base + (Number(item.send_count) || 0)) % REPLENISHMENT_SHORT_VARIATIONS.length;
   const firstName = String(item.client_name || 'Cliente').trim().split(' ')[0] || 'Cliente';
   const product = String(item.target_product || 'pod').trim() || 'pod';
   return REPLENISHMENT_SHORT_VARIATIONS[idx]
@@ -2574,6 +2577,9 @@ function mergeFollowUpsList(existingList = [], incomingList = [], deletedIds = [
   const seenPhones = new Map();
   const deduped = [];
   for (const item of byId.values()) {
+    if (item.reason_category === 'recompra_futura' && (item.variation_index === undefined || item.variation_index === null)) {
+      item.variation_index = Math.floor(Math.random() * REPLENISHMENT_SHORT_VARIATIONS.length);
+    }
     if (item.reason_category !== 'recompra_futura' || item.status === 'cancelado') {
       deduped.push(item);
       continue;
@@ -2662,7 +2668,7 @@ app.post('/api/marketing/followups/sync', (req, res) => {
 app.post('/api/marketing/followups/mark-sent', (req, res) => {
   try {
     const companyId = getRequestCompanyId(req);
-    const { id, scheduled_date, completed_at, last_sent_at, send_count, custom_message, scheduled_trigger_at, reason_description } = req.body || {};
+    const { id, scheduled_date, completed_at, last_sent_at, send_count, variation_index, custom_message, scheduled_trigger_at, reason_description } = req.body || {};
     if (!id) {
       return res.status(400).json({ success: false, error: 'ID obrigatório.' });
     }
@@ -2676,6 +2682,9 @@ app.post('/api/marketing/followups/mark-sent', (req, res) => {
         last_sent_at: last_sent_at || completed_at || new Date().toISOString(),
         scheduled_date: scheduled_date || addDaysToSPDateStr(REPLENISHMENT_CYCLE_DAYS_SERVER),
         send_count: send_count ?? ((config.followUps[idx].send_count || 0) + 1),
+        variation_index: typeof variation_index === 'number'
+          ? variation_index
+          : Math.floor(Math.random() * REPLENISHMENT_SHORT_VARIATIONS.length),
         ...(custom_message !== undefined ? { custom_message } : {}),
         ...(scheduled_trigger_at !== undefined ? { scheduled_trigger_at } : { scheduled_trigger_at: null }),
         ...(reason_description !== undefined ? { reason_description } : {}),
@@ -2855,6 +2864,7 @@ async function runFollowUpsSchedulerForCompany(companyId, opts = {}) {
             minute: '2-digit'
           });
 
+          const nextVariation = Math.floor(Math.random() * REPLENISHMENT_SHORT_VARIATIONS.length);
           postConfig.followUps[postIdx] = {
             ...postConfig.followUps[postIdx],
             status: 'pendente',
@@ -2862,6 +2872,7 @@ async function runFollowUpsSchedulerForCompany(companyId, opts = {}) {
             last_sent_at: sentIso,
             send_count: nextCount,
             scheduled_date: nextDate,
+            variation_index: nextVariation,
             custom_message: null,
             scheduled_trigger_at: null,
             updated_at: sentIso,

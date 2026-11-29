@@ -32,6 +32,7 @@ export interface FollowUpItem {
   completed_at?: string | null;
   last_sent_at?: string | null;
   send_count?: number;
+  variation_index?: number | null;
   custom_message?: string | null;
   scheduled_trigger_at?: string | null;
   deleted_at?: string | null;
@@ -76,44 +77,48 @@ export const FOLLOWUP_CUTOFF_TIMESTAMP = new Date('2026-11-23T00:00:00-03:00').g
 export const REPLENISHMENT_CYCLE_DAYS = 21; // Ciclo Oficial de Recompra (3 Semanas / 21 dias)
 export const SAFE_DISPATCH_WINDOW = { startHour: 14, endHour: 19 }; // 14:00 às 19:00 (Janela segura de alta conversão)
 
-// 5 Variações Curtas, Diretas e Informais de Copy de Recompra (Anti-Ban WhatsApp & Rotação Inteligente)
+// 5 Variações Curtas, Consultivas e Informais de Copy de Recompra (Opção B - Anti-Ban WhatsApp & Rotação Aleatória)
 export const REPLENISHMENT_COPY_VARIATIONS = [
   {
     id: 'var_a',
     title: 'Variação 1: Direta',
-    template: `Salve, {{nome}}, tudo bem? Eu vi que faz um tempo desde a sua última compra do seu {{produto}}. Gostaria de já ir separando o seu?
+    template: `Salve, {{nome}}, tudo bem? Vi que faz um tempo da sua última compra do {{produto}}. Gostaria de já ir separando o próximo pra você?
 
 ${OFFICIAL_CATALOG_URL}`
   },
   {
     id: 'var_b',
-    title: 'Variação 2: Rápida',
-    template: `Opa, {{nome}}, beleza? Vi aqui sua última compra do seu {{produto}}. Quer que eu já deixe o seu próximo separado?
+    title: 'Variação 2: Últimas Puxadas',
+    template: `Opa, {{nome}}, beleza? Seu {{produto}} já deve estar nas últimas puxadas! Quer garantir o próximo pra não ficar na mão?
 
 ${OFFICIAL_CATALOG_URL}`
   },
   {
     id: 'var_c',
-    title: 'Variação 3: Simples',
-    template: `Fala, {{nome}}, tudo certo? Já faz um tempo que você pegou seu {{produto}}. Quer dar uma olhada no catálogo pra gente separar o próximo?
+    title: 'Variação 3: Novidades & Sabores',
+    template: `Fala, {{nome}}, tudo certo? Chegaram novos sabores e reposição aqui. Bora dar uma olhada no catálogo e já deixar o seu separado?
 
 ${OFFICIAL_CATALOG_URL}`
   },
   {
     id: 'var_d',
-    title: 'Variação 4: Objetiva',
-    template: `E aí, {{nome}}, tranquilo? Passando pra ver se já quer ir separando seu próximo pod depois do {{produto}}.
+    title: 'Variação 4: Agilidade no ABC',
+    template: `E aí, {{nome}}, tranquilo? Passando pra ver se já quer agilizar seu próximo pod depois do {{produto}}. Conseguimos entregar rapidinho no ABC!
 
 ${OFFICIAL_CATALOG_URL}`
   },
   {
     id: 'var_e',
-    title: 'Variação 5: Direta VIP',
-    template: `Salve, {{nome}}, tudo em paz? Faz um tempo da sua última compra do {{produto}}. Posso já ir separando um novo pra você?
+    title: 'Variação 5: Atendimento VIP',
+    template: `Salve, {{nome}}, tudo em paz? Bateu 3 semanas da sua última compra do {{produto}}. Posso ir separando o seu sabor favorito?
 
 ${OFFICIAL_CATALOG_URL}`
   }
 ];
+
+export function getRandomVariationIndex(): number {
+  return Math.floor(Math.random() * REPLENISHMENT_COPY_VARIATIONS.length);
+}
 
 
 export function getReplenishmentCopy(clientName: string, variationIndex = 0, productName = 'pod'): string {
@@ -183,11 +188,14 @@ export function generateFollowUpMessage(item: Partial<FollowUpItem>, variationIn
 
   if (item.reason_category === 'recompra_futura') {
     const baseIdx = (item.id || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
-    const idx = variationIndex !== undefined
+    const base = typeof item.variation_index === 'number' && !isNaN(item.variation_index)
+      ? Math.abs(item.variation_index)
+      : baseIdx;
+    const chosenIdx = variationIndex !== undefined
       ? variationIndex
-      : ((baseIdx + (Number(item.send_count) || 0)) % REPLENISHMENT_COPY_VARIATIONS.length);
+      : ((base + (Number(item.send_count) || 0)) % REPLENISHMENT_COPY_VARIATIONS.length);
     const prod = item.target_product || 'pod';
-    return getReplenishmentCopy(item.client_name || 'Cliente', idx, prod);
+    return getReplenishmentCopy(item.client_name || 'Cliente', chosenIdx, prod);
   }
 
   const categoryConfig = FOLLOWUP_CATEGORIES[item.reason_category || 'outro'] || FOLLOWUP_CATEGORIES.outro;
@@ -275,6 +283,9 @@ function hydrateFollowUpRow(raw: any): FollowUpItem {
     completed_at: raw.completed_at ?? meta.completed_at ?? null,
     last_sent_at: raw.last_sent_at ?? meta.last_sent_at ?? raw.completed_at ?? meta.completed_at ?? null,
     send_count: Number(raw.send_count ?? meta.send_count ?? (raw.completed_at || meta.completed_at ? 1 : 0)) || 0,
+    variation_index: typeof raw.variation_index === 'number'
+      ? raw.variation_index
+      : (typeof meta.variation_index === 'number' ? meta.variation_index : null),
     custom_message: raw.custom_message ?? meta.custom_message ?? null,
     scheduled_trigger_at: raw.scheduled_trigger_at ?? meta.scheduled_trigger_at ?? null,
     deleted_at: raw.deleted_at ?? meta.deleted_at ?? null,
@@ -303,6 +314,7 @@ function serializeFollowUpToDbRow(item: Partial<FollowUpItem>, companyId: string
     completed_at: item.completed_at ?? null,
     last_sent_at: item.last_sent_at ?? item.completed_at ?? null,
     send_count: Number(item.send_count || 0),
+    variation_index: typeof item.variation_index === 'number' ? item.variation_index : null,
     custom_message: item.custom_message ?? null,
     scheduled_trigger_at: item.scheduled_trigger_at ?? null,
     deleted_at: item.deleted_at ?? null,
@@ -616,6 +628,8 @@ export async function createFollowUp(item: {
   scheduled_date: string;
   scheduled_time?: string;
   order_id?: string | null;
+  variation_index?: number | null;
+  custom_message?: string | null;
 }): Promise<FollowUpItem | null> {
   const targetCompanyId = item.company_id || DEFAULT_COMPANY_ID;
   const formattedPhone = normalizeFollowUpPhone(item.client_phone) || String(item.client_phone || '').replace(/\D/g, '');
@@ -638,7 +652,10 @@ export async function createFollowUp(item: {
     completed_at: null,
     last_sent_at: null,
     send_count: 0,
-    custom_message: null,
+    variation_index: typeof item.variation_index === 'number'
+      ? item.variation_index
+      : (item.reason_category === 'recompra_futura' ? getRandomVariationIndex() : null),
+    custom_message: item.custom_message || null,
     deleted_at: null,
     created_at: nowIso,
     updated_at: nowIso,
@@ -993,6 +1010,7 @@ export async function notifyBackendFollowUpSent(
         completed_at: item.completed_at,
         last_sent_at: item.last_sent_at,
         send_count: item.send_count,
+        variation_index: item.variation_index ?? null,
         custom_message: item.custom_message,
         scheduled_trigger_at: item.scheduled_trigger_at ?? null,
         reason_description: item.reason_description,
@@ -1465,6 +1483,7 @@ export async function executeAutoDispatchBatch(
         const nextCycleDate = new Date(completedNow.getTime() + (REPLENISHMENT_CYCLE_DAYS * 24 * 60 * 60 * 1000));
         const nextDate = toLocalDateString(nextCycleDate);
         const nextSendCount = (item.send_count || 0) + 1;
+        const nextVarIdx = getRandomVariationIndex();
         const newDescription = `Disparo automático #${nextSendCount} enviado em ${formatFollowUpSentLabel(sentIso)}. Novo ciclo de 3 semanas iniciado até ${nextDate}.`;
 
         await updateFollowUp(item.id, {
@@ -1473,6 +1492,7 @@ export async function executeAutoDispatchBatch(
           last_sent_at: sentIso,
           send_count: nextSendCount,
           scheduled_date: nextDate,
+          variation_index: nextVarIdx,
           custom_message: null,
           scheduled_trigger_at: null,
           reason_description: newDescription,
@@ -1486,6 +1506,7 @@ export async function executeAutoDispatchBatch(
             completed_at: sentIso,
             last_sent_at: sentIso,
             send_count: nextSendCount,
+            variation_index: nextVarIdx,
             custom_message: null,
             scheduled_trigger_at: null,
             reason_description: newDescription,
@@ -1501,6 +1522,7 @@ export async function executeAutoDispatchBatch(
               completed_at: sentIso,
               last_sent_at: sentIso,
               send_count: nextSendCount,
+              variation_index: nextVarIdx,
               custom_message: null,
               scheduled_trigger_at: null,
               reason_description: newDescription,
@@ -1512,6 +1534,7 @@ export async function executeAutoDispatchBatch(
         const nextMsg = generateFollowUpMessage({
           ...item,
           send_count: nextSendCount,
+          variation_index: nextVarIdx,
           custom_message: null,
         });
 
@@ -1643,8 +1666,9 @@ export async function executeForceSendFollowUp(
     const nextCycleDate = new Date(now.getTime() + (REPLENISHMENT_CYCLE_DAYS * 24 * 60 * 60 * 1000));
     const nextDate = toLocalDateString(nextCycleDate);
     const nextSendCount = (item.send_count || 0) + 1;
+    const nextVarIdx = getRandomVariationIndex();
     const newDescription = `Disparo #${nextSendCount} enviado em ${formatFollowUpSentLabel(sentIso)}. Novo ciclo de 3 semanas iniciado até ${nextDate}.`;
-    const customMsgToSave = options.customTextOverride !== undefined ? msg : (item.custom_message ?? null);
+    const customMsgToSave = options.customTextOverride !== undefined ? null : (item.custom_message ?? null);
 
     await updateFollowUp(item.id, {
       status: 'pendente',
@@ -1652,6 +1676,7 @@ export async function executeForceSendFollowUp(
       last_sent_at: sentIso,
       send_count: nextSendCount,
       scheduled_date: nextDate,
+      variation_index: nextVarIdx,
       custom_message: customMsgToSave,
       scheduled_trigger_at: null,
       reason_description: newDescription,
@@ -1667,6 +1692,7 @@ export async function executeForceSendFollowUp(
         completed_at: sentIso,
         last_sent_at: sentIso,
         send_count: nextSendCount,
+        variation_index: nextVarIdx,
         custom_message: customMsgToSave,
         scheduled_trigger_at: null,
         reason_description: newDescription,
@@ -1682,6 +1708,7 @@ export async function executeForceSendFollowUp(
           completed_at: sentIso,
           last_sent_at: sentIso,
           send_count: nextSendCount,
+          variation_index: nextVarIdx,
           custom_message: customMsgToSave,
           scheduled_trigger_at: null,
           reason_description: newDescription,
@@ -1692,7 +1719,8 @@ export async function executeForceSendFollowUp(
     const nextMsg = generateFollowUpMessage({
       ...item,
       send_count: nextSendCount,
-      custom_message: options.customTextOverride !== undefined ? msg : null,
+      variation_index: nextVarIdx,
+      custom_message: customMsgToSave,
     });
 
     const updatedItem: FollowUpItem = {
@@ -1703,6 +1731,7 @@ export async function executeForceSendFollowUp(
       send_count: nextSendCount,
       scheduled_date: nextDate,
       daysDiff: REPLENISHMENT_CYCLE_DAYS,
+      variation_index: nextVarIdx,
       custom_message: customMsgToSave,
       scheduled_trigger_at: null,
       whatsappMessage: nextMsg,
