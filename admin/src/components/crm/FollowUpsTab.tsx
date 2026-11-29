@@ -20,6 +20,8 @@ import {
   formatFollowUpSentLabel,
   REPLENISHMENT_COPY_VARIATIONS,
   getRandomVariationIndex,
+  formatFirstName,
+  cleanTargetProductName,
   DEFAULT_COMPANY_ID,
   normalizeFollowUpPhone,
   generateFollowUpMessage,
@@ -28,7 +30,7 @@ import {
   type FollowUpItem
 } from '@/lib/followUps';
 import { fetchLiveClients } from '@/lib/crm';
-import { type FollowUpsTestSuiteReport } from '@/lib/followUpsTester';
+import { runFollowUpsValidationSuite, type FollowUpsTestSuiteReport } from '@/lib/followUpsTester';
 import { useAuth } from '@/contexts/AuthContext';
 import { NewFollowUpModal } from './NewFollowUpModal';
 import { supabase } from '@/lib/supabase';
@@ -451,14 +453,37 @@ export function FollowUpsTab() {
           </div>
         </div>
 
-        <button
-          onClick={handleSync21DaysEngine}
-          disabled={isSyncingEngine}
-          className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center gap-2 cursor-pointer transition-all shadow-[0_0_20px_rgba(16,185,129,0.25)] shrink-0 disabled:opacity-50"
-        >
-          <RefreshCw className={`size-4 ${isSyncingEngine ? 'animate-spin' : ''}`} />
-          <span>{isSyncingEngine ? 'Varrendo CRM...' : 'Sincronizar Esteira (21 Dias)'}</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={async () => {
+              setIsSyncingEngine(true);
+              try {
+                const rep = await runFollowUpsValidationSuite(company?.id || DEFAULT_COMPANY_ID);
+                setTestReport(rep);
+              } catch (err: any) {
+                alert(`Erro ao rodar validações: ${err?.message || err}`);
+              } finally {
+                setIsSyncingEngine(false);
+              }
+            }}
+            disabled={isSyncingEngine}
+            className="px-3.5 py-2.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 text-xs font-bold flex items-center gap-2 cursor-pointer transition-all shrink-0 disabled:opacity-50"
+            title="Executa os 5 cenários controlados de validação: Ciclo, Datas, Status, Variações e Nome/Produto"
+          >
+            <ShieldCheck className="size-4" />
+            <span>Validar 5 Cenários</span>
+          </button>
+
+          <button
+            onClick={handleSync21DaysEngine}
+            disabled={isSyncingEngine}
+            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center gap-2 cursor-pointer transition-all shadow-[0_0_20px_rgba(16,185,129,0.25)] shrink-0 disabled:opacity-50"
+          >
+            <RefreshCw className={`size-4 ${isSyncingEngine ? 'animate-spin' : ''}`} />
+            <span>{isSyncingEngine ? 'Varrendo CRM...' : 'Sincronizar Esteira (21 Dias)'}</span>
+          </button>
+        </div>
       </div>
 
       {syncEngineFeedback && (
@@ -707,7 +732,7 @@ export function FollowUpsTab() {
                       <td className="px-5 py-4 text-xs min-w-[180px]">
                         <div className="font-bold text-white truncate max-w-[220px] flex items-center gap-1.5">
                           <Package className="size-3.5 text-emerald-400 flex-shrink-0" />
-                          <span>{item.target_product || 'Pod Descartável'}</span>
+                          <span>{cleanTargetProductName(item.target_product, item.target_flavor)}</span>
                         </div>
                         <div className="text-[11px] text-white/50 mt-0.5 font-mono flex items-center gap-1.5 flex-wrap">
                           <span>{item.target_flavor ? `Sabor: ${item.target_flavor}` : (item.reason_description ? item.reason_description.slice(0, 45) : 'Compra recente')}</span>
@@ -858,7 +883,7 @@ export function FollowUpsTab() {
                 <div>
                   <h3 className="text-base font-bold text-white">Personalizar Mensagem de Disparo</h3>
                   <p className="text-xs text-white/50">
-                    Cliente: <strong>{editingItem.client_name}</strong> • Último Pod: <strong>{editingItem.target_product || 'Pod Descartável'}</strong>
+                    Cliente: <strong className="capitalize">{editingItem.client_name}</strong> • Último Pod: <strong>{cleanTargetProductName(editingItem.target_product, editingItem.target_flavor)}</strong>
                   </p>
                 </div>
               </div>
@@ -885,8 +910,8 @@ export function FollowUpsTab() {
                         setSelectedVariationIdx(randIdx);
                         const v = REPLENISHMENT_COPY_VARIATIONS[randIdx];
                         const newText = v.template
-                          .replace(/{{nome}}/gi, (editingItem.client_name || 'Cliente').trim().split(' ')[0])
-                          .replace(/{{produto}}/gi, editingItem.target_product || 'pod');
+                          .replace(/{{nome}}/gi, formatFirstName(editingItem.client_name))
+                          .replace(/{{produto}}/gi, cleanTargetProductName(editingItem.target_product, editingItem.target_flavor));
                         setEditedMessage(newText);
                       }}
                       className="px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/20 flex items-center gap-1 transition-all cursor-pointer"
@@ -905,8 +930,8 @@ export function FollowUpsTab() {
                       onClick={() => {
                         setSelectedVariationIdx(i);
                         const newText = v.template
-                          .replace(/{{nome}}/gi, (editingItem.client_name || 'Cliente').trim().split(' ')[0])
-                          .replace(/{{produto}}/gi, editingItem.target_product || 'pod');
+                          .replace(/{{nome}}/gi, formatFirstName(editingItem.client_name))
+                          .replace(/{{produto}}/gi, cleanTargetProductName(editingItem.target_product, editingItem.target_flavor));
                         setEditedMessage(newText);
                       }}
                       className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${
@@ -1037,9 +1062,9 @@ export function FollowUpsTab() {
                   <ShieldCheck className="size-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-white">Relatório de Validação — Bloco 9 (Follow-ups)</h2>
+                  <h2 className="text-base font-bold text-white">Relatório Oficial das 5 Validações de Recompra</h2>
                   <p className="text-xs text-white/50">
-                    {testReport.passedTests} de {testReport.totalTests} testes aprovados ({testReport.allPassed ? '100% Sucesso' : 'Com ressalvas'})
+                    {testReport.passedTests} de {testReport.totalTests} cenários aprovados ({testReport.allPassed ? '100% Sucesso' : 'Com ressalvas'})
                   </p>
                 </div>
               </div>
@@ -1053,25 +1078,26 @@ export function FollowUpsTab() {
 
             <div className="p-5 space-y-4 overflow-y-auto custom-scrollbar flex-1 text-xs">
               <div className="space-y-2">
-                <h3 className="text-xs font-bold text-white uppercase tracking-wider">Itens da Bateria Controlada</h3>
-                <div className="space-y-1.5">
+                <h3 className="text-xs font-bold text-white uppercase tracking-wider">Cenários de Validação Controlada</h3>
+                <div className="space-y-2">
                   {testReport.results.map(r => (
                     <div
                       key={r.id}
-                      className={`p-2.5 rounded-xl border flex items-start gap-2.5 ${
+                      className={`p-3 rounded-xl border flex items-start gap-2.5 ${
                         r.passed ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-300' : 'bg-red-500/5 border-red-500/20 text-red-300'
                       }`}
                     >
-                      <span className="font-bold text-[11px] min-w-[20px]">{r.id}.</span>
+                      <span className="font-bold text-xs min-w-[20px]">{r.id}.</span>
                       <div className="flex-1 min-w-0">
-                        <div className="font-semibold text-[11px] flex items-center justify-between">
-                          <span>{r.description}</span>
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${r.passed ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                        <div className="font-bold text-xs flex items-center justify-between text-white">
+                          <span>{r.title || r.description}</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${r.passed ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
                             {r.passed ? 'APROVADO' : 'FALHA'}
                           </span>
                         </div>
-                        <p className="text-[10px] text-white/60 mt-0.5">{r.details}</p>
-                        {r.error && <p className="text-[10px] text-red-400 mt-0.5">Erro: {r.error}</p>}
+                        <p className="text-[11px] text-white/70 mt-1 font-medium">{r.description}</p>
+                        <p className="text-[10px] text-white/50 mt-1 font-mono bg-black/40 p-2 rounded-lg border border-white/5">{r.details}</p>
+                        {r.error && <p className="text-[10px] text-red-400 mt-1">Erro: {r.error}</p>}
                       </div>
                     </div>
                   ))}

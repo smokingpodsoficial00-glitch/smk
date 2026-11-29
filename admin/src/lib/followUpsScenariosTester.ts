@@ -158,6 +158,8 @@ import {
   REPLENISHMENT_COPY_VARIATIONS,
   toLocalDateString,
   calculateDaysDiff,
+  formatFirstName,
+  cleanTargetProductName,
   getReplenishmentCopy,
   generateFollowUpMessage,
   fetchFollowUps,
@@ -176,6 +178,7 @@ import {
   sortFollowUpsDeterministic,
   type FollowUpItem,
 } from './followUps.ts';
+import { runFollowUpsValidationSuite } from './followUpsTester.ts';
 
 const safeNow = () => {
   const d = new Date();
@@ -507,6 +510,30 @@ async function runAllScenarios() {
   }
   assert.ok(randomIndices.size >= 3, 'Sistema deve forjar variações aleatórias distribuídas entre os clientes');
 
+  // 6f. Validação de Extração de Nome Capitalizado e Higienização de Produto/Sabor (sem 'pode ice mint')
+  assert.equal(formatFirstName('nathaly martins lira'), 'Nathaly');
+  assert.equal(formatFirstName('eduardo locatelli'), 'Eduardo');
+  assert.equal(formatFirstName('vinicius'), 'Vinicius');
+  assert.equal(formatFirstName(''), 'Cliente');
+
+  assert.equal(cleanTargetProductName('pode ice mint'), 'Pod Ice Mint');
+  assert.equal(cleanTargetProductName('pode', 'Icy Mint'), 'Pod Icy Mint');
+  assert.equal(cleanTargetProductName('LUMA 20K Watermelon Ice', 'Watermelon Ice'), 'LUMA 20K Watermelon Ice');
+  assert.equal(cleanTargetProductName('', ''), 'pod');
+
+  const nathalyFormattedMsg = generateFollowUpMessage({
+    client_name: 'nathaly martins lira',
+    target_product: 'pode ice mint',
+    target_flavor: 'Icy Mint',
+    reason_category: 'recompra_futura',
+    variation_index: 0,
+  });
+  assert.ok(nathalyFormattedMsg.includes('Nathaly'), 'Primeiro nome deve estar perfeitamente capitalizado');
+  assert.ok(!nathalyFormattedMsg.includes('nathaly martins'), 'Não deve conter sobrenome');
+  assert.ok(nathalyFormattedMsg.includes('Pod Ice Mint'), 'Produto deve estar limpo e sem o typo pode');
+  assert.ok(!nathalyFormattedMsg.toLowerCase().includes('pode'), 'Typo pode deve ser eliminado');
+  assert.ok(!nathalyFormattedMsg.includes('{{nome}}') && !nathalyFormattedMsg.includes('{{produto}}'), 'Todas as variáveis devem ser preenchidas');
+
   // Confirma que offline->online ainda funciona em batch novo
   const anotherDue = (await createFollowUp({
     company_id: DEFAULT_COMPANY_ID,
@@ -717,6 +744,16 @@ async function runAllScenarios() {
   assert.equal(s10At.updatedItems[0].send_count, 2);
 
   console.log('✅ Cenário 10 passou: Teste de 1 minuto executou com sucesso ignorando cooldown de envio anterior!');
+
+  // =========================================================================
+  // CENÁRIO 11: Execução da Bateria Oficial das 5 Validações de Recompra
+  // =========================================================================
+  const suiteReport = await runFollowUpsValidationSuite(DEFAULT_COMPANY_ID);
+  assert.equal(suiteReport.totalTests, 5, 'Deve executar exatamente as 5 validações');
+  assert.equal(suiteReport.passedTests, 5, 'Todas as 5 validações devem passar 100%');
+  assert.equal(suiteReport.allPassed, true);
+  console.log('✅ Cenário 11 passou: Bateria Oficial das 5 Validações executada com 100% de aprovação!');
+
   console.log('\n🎉 TODOS OS CENÁRIOS DE FRONTEND/PERSISTÊNCIA PASSARAM 100%!');
 }
 

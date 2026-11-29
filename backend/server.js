@@ -2504,6 +2504,27 @@ function addDaysToSPDateStr(days = REPLENISHMENT_CYCLE_DAYS_SERVER, baseDate = n
   return getSPDateStr(new Date(baseDate.getTime() + (days * 24 * 60 * 60 * 1000)));
 }
 
+function formatFirstNameServer(rawName) {
+  if (!rawName) return 'Cliente';
+  const first = String(rawName).trim().split(/\s+/)[0] || 'Cliente';
+  return first.charAt(0).toUpperCase() + first.slice(1);
+}
+
+function cleanTargetProductNameServer(productName, flavor) {
+  let prod = String(productName || '').trim();
+  const flav = String(flavor || '').trim();
+  if (!prod && !flav) return 'pod';
+  prod = prod.replace(/\bpode\b/gi, 'Pod');
+  if (flav && !prod.toLowerCase().includes(flav.toLowerCase())) {
+    prod = `${prod} ${flav}`.trim();
+  }
+  prod = prod.split(/\s+/).map(w => {
+    if (w.toLowerCase() === 'pode' || w.toLowerCase() === 'pod') return 'Pod';
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(' ');
+  return prod.trim() || 'pod';
+}
+
 function buildServerFollowUpMessage(item) {
   if (item.custom_message && String(item.custom_message).trim().length > 0) {
     return String(item.custom_message).trim();
@@ -2513,8 +2534,8 @@ function buildServerFollowUpMessage(item) {
     ? Math.abs(item.variation_index)
     : baseSum;
   const idx = (base + (Number(item.send_count) || 0)) % REPLENISHMENT_SHORT_VARIATIONS.length;
-  const firstName = String(item.client_name || 'Cliente').trim().split(' ')[0] || 'Cliente';
-  const product = String(item.target_product || 'pod').trim() || 'pod';
+  const firstName = formatFirstNameServer(item.client_name);
+  const product = cleanTargetProductNameServer(item.target_product, item.target_flavor);
   return REPLENISHMENT_SHORT_VARIATIONS[idx]
     .replace(/{{nome}}/gi, firstName)
     .replace(/{{produto}}/gi, product);

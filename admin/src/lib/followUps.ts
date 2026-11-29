@@ -120,12 +120,40 @@ export function getRandomVariationIndex(): number {
   return Math.floor(Math.random() * REPLENISHMENT_COPY_VARIATIONS.length);
 }
 
+export function formatFirstName(rawName?: string | null): string {
+  if (!rawName) return 'Cliente';
+  const first = rawName.trim().split(/\s+/)[0] || 'Cliente';
+  return first.charAt(0).toUpperCase() + first.slice(1);
+}
 
-export function getReplenishmentCopy(clientName: string, variationIndex = 0, productName = 'pod'): string {
+export function cleanTargetProductName(productName?: string | null, flavor?: string | null): string {
+  let prod = (productName || '').trim();
+  const flav = (flavor || '').trim();
+
+  if (!prod && !flav) return 'pod';
+
+  // Corrige typo comum 'pode' -> 'Pod'
+  prod = prod.replace(/\bpode\b/gi, 'Pod');
+
+  // Se tiver sabor e o nome do produto não contiver o sabor, adiciona
+  if (flav && !prod.toLowerCase().includes(flav.toLowerCase())) {
+    prod = `${prod} ${flav}`.trim();
+  }
+
+  // Capitaliza cada palavra do produto/sabor caso tenha vindo em minúsculo
+  prod = prod.split(/\s+/).map(w => {
+    if (w.toLowerCase() === 'pode' || w.toLowerCase() === 'pod') return 'Pod';
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(' ');
+
+  return prod.trim() || 'pod';
+}
+
+export function getReplenishmentCopy(clientName: string, variationIndex = 0, productName = 'pod', flavor?: string | null): string {
   const safeIdx = Math.abs(variationIndex) % REPLENISHMENT_COPY_VARIATIONS.length;
   const variation = REPLENISHMENT_COPY_VARIATIONS[safeIdx];
-  const firstName = (clientName || 'Cliente').trim().split(' ')[0] || 'Cliente';
-  const cleanProduct = productName || 'pod';
+  const firstName = formatFirstName(clientName);
+  const cleanProduct = cleanTargetProductName(productName, flavor);
   return variation.template
     .replace(/{{nome}}/gi, firstName)
     .replace(/{{produto}}/gi, cleanProduct);
@@ -195,13 +223,13 @@ export function generateFollowUpMessage(item: Partial<FollowUpItem>, variationIn
       ? variationIndex
       : ((base + (Number(item.send_count) || 0)) % REPLENISHMENT_COPY_VARIATIONS.length);
     const prod = item.target_product || 'pod';
-    return getReplenishmentCopy(item.client_name || 'Cliente', chosenIdx, prod);
+    return getReplenishmentCopy(item.client_name || 'Cliente', chosenIdx, prod, item.target_flavor);
   }
 
   const categoryConfig = FOLLOWUP_CATEGORIES[item.reason_category || 'outro'] || FOLLOWUP_CATEGORIES.outro;
   let baseCopy = categoryConfig.defaultCopy;
 
-  const clientName = (item.client_name || 'Cliente').trim().split(' ')[0] || 'Cliente';
+  const clientName = formatFirstName(item.client_name);
   let formatted = baseCopy.replace(/\[Nome\]|{{nome}}/gi, clientName);
 
   if (item.target_product || item.target_flavor) {

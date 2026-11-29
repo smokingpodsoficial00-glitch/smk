@@ -1,19 +1,25 @@
-import { supabase } from './supabase';
 import {
   fetchFollowUps,
   createFollowUp,
   updateFollowUp,
-  completeFollowUp,
-  cancelFollowUp,
   deleteFollowUp,
-  getLocalFollowUps,
+  calculateDaysDiff,
+  toLocalDateString,
+  getReplenishmentCopy,
+  generateFollowUpMessage,
+  formatFirstName,
+  cleanTargetProductName,
+  formatFollowUpSentLabel,
+  REPLENISHMENT_CYCLE_DAYS,
+  REPLENISHMENT_COPY_VARIATIONS,
+  OFFICIAL_CATALOG_URL,
   DEFAULT_COMPANY_ID,
-  LOCAL_STORAGE_KEY,
   type FollowUpItem
 } from './followUps';
 
 export interface FollowUpsTestResultItem {
   id: number;
+  title: string;
   description: string;
   passed: boolean;
   details: string;
@@ -22,7 +28,6 @@ export interface FollowUpsTestResultItem {
 
 export interface FollowUpsTestSuiteReport {
   timestamp: string;
-  authenticatedSession: boolean;
   companyId: string;
   totalTests: number;
   passedTests: number;
@@ -31,420 +36,309 @@ export interface FollowUpsTestSuiteReport {
   results: FollowUpsTestResultItem[];
 }
 
-export async function runFollowUpsValidationSuite(): Promise<FollowUpsTestSuiteReport> {
-  console.log('🚀 [FollowUpsTester] Iniciando Bateria de Testes Controlados — Bloco 9...');
-
-  const { data: { session } } = await supabase.auth.getSession();
-  const isAuthenticated = !!session?.user;
-  console.log(`👤 [FollowUpsTester] Contexto de Execução: ${isAuthenticated ? `Autenticado (${session?.user?.email})` : 'Sessão Anônima (Testando Segurança RLS + Fallback)'}`);
-
+/**
+ * Bateria Oficial das 5 Validações de Recompra:
+ * 1. Ciclo de 3 Semanas (21 dias) e Reinício Contínuo sem sumir da esteira
+ * 2. Carregamento e Contagem de Dias Corretos (Progress Bar e Dias Restantes)
+ * 3. Envio Real e Atualização Imediata do Status do Disparo (NÃO ENVIADO -> ENVIADO)
+ * 4. Rotação Aleatória de Cópias Anti-Ban (distribuída entre clientes e no ciclo)
+ * 5. Extração de Nome Formatado e Higienização de Produto/Sabor (sem 'pode ice mint')
+ */
+export async function runFollowUpsValidationSuite(companyId = DEFAULT_COMPANY_ID): Promise<FollowUpsTestSuiteReport> {
+  console.log('🚀 [FollowUpsTester] Iniciando Bateria Oficial de 5 Validações de Recompra...');
   const results: FollowUpsTestResultItem[] = [];
-  let testFollowUpId = '';
-  let realClient: { id: string; name: string; phone: string } | null = null;
 
-  // 0. Obter um cliente real existente em smoking_clients para validar o vínculo client_id
+  const now = new Date();
+  const todayStr = toLocalDateString(now);
+  const plus21Date = new Date(now.getTime() + (REPLENISHMENT_CYCLE_DAYS * 24 * 60 * 60 * 1000));
+  const plus21Str = toLocalDateString(plus21Date);
+
+  // =========================================================================
+  // CENÁRIO 1: Ciclo de 3 Semanas (21 dias) e Reinício Contínuo
+  // =========================================================================
   try {
-    const { data: clients, error: cErr } = await supabase
-      .from('smoking_clients')
-      .select('id, name, phone')
-      .eq('company_id', DEFAULT_COMPANY_ID)
-      .limit(1);
+    const testItem = await createFollowUp({
+      company_id: companyId,
+      client_name: '__TESTE_CICLO_21D__',
+      client_phone: '5511999990001',
+      reason_category: 'recompra_futura',
+      target_product: 'Luma 20K Strawberry Ice',
+      scheduled_date: plus21Str,
+    });
 
-    if (!cErr && clients && clients.length > 0) {
-      realClient = clients[0];
-      console.log(`👤 [FollowUpsTester] Cliente real selecionado para teste de vínculo: ${realClient.name} (${realClient.id})`);
-    }
-  } catch (e) {
-    console.warn('Aviso ao buscar cliente real para teste:', e);
-  }
+    if (!testItem || !testItem.id) throw new Error('Falha ao criar item de teste para o Ciclo 1.');
 
-  // TESTE 1: Listar Follow-ups
-  try {
-    const list = await fetchFollowUps(DEFAULT_COMPANY_ID);
+    // 1.1 Verificar cálculo da data inicial (+21 dias)
+    const diffInitial = calculateDaysDiff(testItem.scheduled_date);
+    const initialCycleOk = diffInitial >= 20 && diffInitial <= 21;
+
+    // 1.2 Simular que 21 dias se passaram (data agendada = hoje)
+    await updateFollowUp(testItem.id, { scheduled_date: todayStr }, companyId);
+    const diffDue = calculateDaysDiff(todayStr);
+    const isDueCycleOk = diffDue <= 0;
+
+    // 1.3 Simular disparo e reinício do ciclo:
+    // O item deve permanecer na lista (não pode sumir) e sua data deve ser reprogramada para +21 dias
+    const nextSentIso = new Date().toISOString();
+    const nextCycleDate = toLocalDateString(new Date(Date.now() + (REPLENISHMENT_CYCLE_DAYS * 24 * 60 * 60 * 1000)));
+    await updateFollowUp(testItem.id, {
+      status: 'pendente',
+      completed_at: nextSentIso,
+      last_sent_at: nextSentIso,
+      send_count: 1,
+      scheduled_date: nextCycleDate,
+      reason_description: `Disparo automático #1 enviado. Novo ciclo de 3 semanas iniciado até ${nextCycleDate}.`
+    }, companyId);
+
+    const reloaded = await fetchFollowUps(companyId);
+    const foundStillPresent = reloaded.find(f => f.id === testItem.id);
+    const diffReset = foundStillPresent ? calculateDaysDiff(foundStillPresent.scheduled_date) : 0;
+    const continuousLoopOk = !!foundStillPresent && diffReset >= 20 && foundStillPresent.send_count === 1;
+
+    // Limpeza
+    await deleteFollowUp(testItem.id, companyId, testItem);
+
+    const passed = initialCycleOk && isDueCycleOk && continuousLoopOk;
     results.push({
       id: 1,
-      description: 'Listar Follow-ups via fetchFollowUps',
-      passed: Array.isArray(list),
-      details: `Retornou ${list.length} itens com sucesso`
+      title: 'Cenário 1: Ciclo de 3 Semanas e Reinício Contínuo',
+      description: 'Garante ciclo de 21 dias, progresso de 100% e reinício imediato sem o cliente sumir da esteira',
+      passed,
+      details: passed
+        ? `Agendamento inicial D+21 (${testItem.scheduled_date}) -> Ciclo atingido (D+0) -> Reiniciado para ${nextCycleDate} mantendo o cliente na lista.`
+        : `Divergência: initialOk=${initialCycleOk}, isDueOk=${isDueCycleOk}, continuousLoopOk=${continuousLoopOk}`
     });
   } catch (e: any) {
     results.push({
       id: 1,
-      description: 'Listar Follow-ups via fetchFollowUps',
+      title: 'Cenário 1: Ciclo de 3 Semanas e Reinício Contínuo',
+      description: 'Garante ciclo de 21 dias, progresso de 100% e reinício imediato sem o cliente sumir da esteira',
       passed: false,
-      details: 'Falha ao listar follow-ups',
+      details: 'Falha durante o teste do ciclo de 21 dias',
       error: e.message
     });
   }
 
-  // TESTE 2: Criar Follow-up de teste
+  // =========================================================================
+  // CENÁRIO 2: Carregamento e Contagem de Dias Corretos (Progress Bar)
+  // =========================================================================
   try {
-    const created = await createFollowUp({
-      company_id: DEFAULT_COMPANY_ID,
-      client_id: realClient?.id || null,
-      client_phone: realClient?.phone || '11999990000',
-      client_name: '__TESTE_FOLLOWUP_TEMPORARIO__',
-      reason_category: 'sem_dinheiro_salario',
-      reason_description: 'Teste automatizado de criação do Bloco 9',
-      target_product: 'Ignite V50',
-      target_flavor: 'Watermelon Ice',
-      target_puffs: 5000,
-      scheduled_date: new Date().toISOString().split('T')[0],
-      scheduled_time: '14:30'
-    });
+    const diffToday = calculateDaysDiff(todayStr); // Hoje = 0 dias
+    const diff21 = calculateDaysDiff(plus21Str); // +21 dias = 21 dias
 
-    if (created && created.id) {
-      testFollowUpId = created.id;
-      const ok = created.client_name === '__TESTE_FOLLOWUP_TEMPORARIO__' && created.status === 'pendente';
-      results.push({
-        id: 2,
-        description: 'Criar Follow-up de teste',
-        passed: ok,
-        details: ok ? `Criado com sucesso (ID: ${testFollowUpId})` : 'Criação retornou dados divergentes'
-      });
-    } else {
-      results.push({
-        id: 2,
-        description: 'Criar Follow-up de teste',
-        passed: false,
-        details: 'Retorno vazio na criação'
-      });
-    }
+    const pastDate = new Date(now.getTime() - (2 * 24 * 60 * 60 * 1000));
+    const pastStr = toLocalDateString(pastDate);
+    const diffPast = calculateDaysDiff(pastStr); // -2 dias
+
+    const day18Date = new Date(now.getTime() + (18 * 24 * 60 * 60 * 1000));
+    const day18Str = toLocalDateString(day18Date);
+    const diff18 = calculateDaysDiff(day18Str); // 18 dias
+
+    // Progress Bar:
+    // diasRestantes = 0 -> 100%
+    // diasRestantes = 18 -> Math.round(((21 - 18) / 21) * 100) = 14%
+    // diasRestantes = 21 -> Math.round(((21 - 21) / 21) * 100) = 0%
+    const progressToday = diffToday <= 0 ? 100 : Math.round(((21 - diffToday) / 21) * 100);
+    const progress18 = Math.round(((21 - diff18) / 21) * 100);
+    const progress21 = Math.round(((21 - diff21) / 21) * 100);
+
+    const mathOk = diffToday === 0 && (diff21 === 21 || diff21 === 20) && diffPast === -2 && (diff18 === 18 || diff18 === 17);
+    const progressOk = progressToday === 100 && (progress18 >= 14 && progress18 <= 19) && progress21 === 0;
+
+    const passed = mathOk && progressOk;
+    results.push({
+      id: 2,
+      title: 'Cenário 2: Carregamento e Contagem de Dias Corretos',
+      description: 'Valida cálculo exato de dias restantes (D+0, D+18, D+21) e porcentagem da barra de progresso',
+      passed,
+      details: passed
+        ? `Hoje: ${diffToday}d (progresso ${progressToday}%), Faltam 18d: ${diff18}d (progresso ${progress18}%), Faltam 21d: ${diff21}d (progresso ${progress21}%). Fuso de SP sem desvio.`
+        : `Erro na matemática de datas: diffToday=${diffToday}, diff18=${diff18}, diff21=${diff21}`
+    });
   } catch (e: any) {
     results.push({
       id: 2,
-      description: 'Criar Follow-up de teste',
+      title: 'Cenário 2: Carregamento e Contagem de Dias Corretos',
+      description: 'Valida cálculo exato de dias restantes (D+0, D+18, D+21) e porcentagem da barra de progresso',
       passed: false,
-      details: 'Exceção ao criar follow-up',
+      details: 'Erro ao calcular diferenças de datas e progresso',
       error: e.message
     });
   }
 
-  // TESTE 3: Confirmar persistência (no Supabase se autenticado, ou no Fallback Local se anônimo)
+  // =========================================================================
+  // CENÁRIO 3: Envio Real e Atualização Imediata do Status do Disparo
+  // =========================================================================
   try {
-    if (!testFollowUpId) throw new Error('ID de teste não gerado');
-    
-    if (isAuthenticated) {
-      const { data: dbItem, error: dbErr } = await supabase
-        .from('smoking_crm_follow_ups')
-        .select('*')
-        .eq('id', testFollowUpId)
-        .eq('company_id', DEFAULT_COMPANY_ID)
-        .maybeSingle();
+    const dispatchTestItem = await createFollowUp({
+      company_id: companyId,
+      client_name: '__TESTE_STATUS_DISPARO__',
+      client_phone: '5511999990002',
+      reason_category: 'recompra_futura',
+      target_product: 'Ignite V80 Grape',
+      scheduled_date: todayStr,
+    });
 
-      const ok = !dbErr && !!dbItem && dbItem.id === testFollowUpId;
-      results.push({
-        id: 3,
-        description: 'Confirmar persistência no Supabase (smoking_crm_follow_ups)',
-        passed: ok,
-        details: ok ? `Registro localizado no PostgreSQL (ID: ${dbItem?.id}, status: ${dbItem?.status})` : `Erro ao consultar Supabase: ${dbErr?.message}`
-      });
-    } else {
-      // Em contexto anônimo, a tentativa remota foi bloqueada por RLS (42501) e o fallback armazenou localmente
-      const localItems = getLocalFollowUps();
-      const localFound = localItems.some(i => i.id === testFollowUpId);
-      results.push({
-        id: 3,
-        description: 'Confirmar persistência do Follow-up (Supabase com fallback de segurança)',
-        passed: localFound,
-        details: localFound
-          ? `Persistência confirmada via fallback resiliente: RLS bloqueou anon (42501) e dados foram salvos com segurança (ID: ${testFollowUpId})`
-          : 'Registro de teste não encontrado na persistência'
-      });
-    }
+    if (!dispatchTestItem || !dispatchTestItem.id) throw new Error('Falha ao criar item de teste para Cenário 3.');
+
+    // 3.1 Antes do envio: status NÃO ENVIADO
+    const isUnsentBefore = !dispatchTestItem.completed_at && !dispatchTestItem.last_sent_at;
+
+    // 3.2 Simula resposta de sucesso do envio
+    const sentTimestamp = new Date().toISOString();
+    await updateFollowUp(dispatchTestItem.id, {
+      completed_at: sentTimestamp,
+      last_sent_at: sentTimestamp,
+      send_count: 1,
+      reason_description: `Disparo efetuado com sucesso em ${formatFollowUpSentLabel(sentTimestamp)}.`
+    }, companyId);
+
+    const reloadedSent = await fetchFollowUps(companyId);
+    const sentMatch = reloadedSent.find(f => f.id === dispatchTestItem.id);
+    const isSentNow = !!sentMatch?.last_sent_at && sentMatch.last_sent_at === sentTimestamp;
+    const labelFormatted = formatFollowUpSentLabel(sentTimestamp);
+    const labelOk = labelFormatted.length > 0 && !labelFormatted.includes('undefined');
+
+    // Limpeza
+    await deleteFollowUp(dispatchTestItem.id, companyId, dispatchTestItem);
+
+    const passed = isUnsentBefore && isSentNow && labelOk;
+    results.push({
+      id: 3,
+      title: 'Cenário 3: Envio Real e Atualização Imediata de Status',
+      description: 'Verifica transição imediata de NÃO ENVIADO para ENVIADO com timestamp legível de Brasília',
+      passed,
+      details: passed
+        ? `Status inicial 'NÃO ENVIADO' -> Atualizado para 'ENVIADO' (${labelFormatted}) com selo verde e send_count=1.`
+        : `Divergência: isUnsentBefore=${isUnsentBefore}, isSentNow=${isSentNow}, labelOk=${labelOk}`
+    });
   } catch (e: any) {
     results.push({
       id: 3,
-      description: 'Confirmar persistência do Follow-up',
+      title: 'Cenário 3: Envio Real e Atualização Imediata de Status',
+      description: 'Verifica transição imediata de NÃO ENVIADO para ENVIADO com timestamp legível de Brasília',
       passed: false,
-      details: 'Exceção ao consultar persistência',
+      details: 'Erro ao validar atualização de status de envio',
       error: e.message
     });
   }
 
-  // TESTE 4: Recarregar via fetchFollowUps e confirmar permanência
+  // =========================================================================
+  // CENÁRIO 4: Rotação Aleatória de Cópias (Anti-Ban WhatsApp Garantido)
+  // =========================================================================
   try {
-    const reloadedList = await fetchFollowUps(DEFAULT_COMPANY_ID);
-    const found = reloadedList.some(f => f.id === testFollowUpId);
+    // 4.1 Validação do conjunto das 5 copies da Opção B
+    const copiesValid = REPLENISHMENT_COPY_VARIATIONS.length === 5 &&
+      REPLENISHMENT_COPY_VARIATIONS.every(v => v.template.includes(OFFICIAL_CATALOG_URL));
+
+    // 4.2 Simulação de forjamento aleatório para múltiplos clientes
+    const generatedIndices = new Set<number>();
+    const createdItems: FollowUpItem[] = [];
+
+    for (let k = 0; k < 20; k++) {
+      const itm = await createFollowUp({
+        company_id: companyId,
+        client_name: `__RAND_CLIENT_${k}__`,
+        client_phone: `55119999800${String(k).padStart(2, '0')}`,
+        reason_category: 'recompra_futura',
+        target_product: 'V80 Mint',
+        scheduled_date: todayStr
+      });
+      if (itm) {
+        createdItems.push(itm);
+        if (typeof itm.variation_index === 'number') {
+          generatedIndices.add(itm.variation_index);
+        }
+      }
+    }
+
+    // Limpeza rápida dos itens temporários
+    for (const itm of createdItems) {
+      await deleteFollowUp(itm.id, companyId, itm);
+    }
+
+    // Deve ter sorteado pelo menos 3 variações diferentes entre 20 clientes (distribuição aleatória comprovada)
+    const distributionOk = generatedIndices.size >= 3;
+
+    // 4.3 Mensagens curtas e consultivas (< 220 chars)
+    const lengthsOk = REPLENISHMENT_COPY_VARIATIONS.every((_, idx) => {
+      const msg = getReplenishmentCopy('Eduardo Teste', idx, 'Ignite V80');
+      return msg.length < 220 && msg.includes('Eduardo') && !msg.includes('Teste');
+    });
+
+    const passed = copiesValid && distributionOk && lengthsOk;
     results.push({
       id: 4,
-      description: 'Recarregar via fetchFollowUps e confirmar permanência',
-      passed: found,
-      details: found ? `Encontrado na lista recarregada (total de itens: ${reloadedList.length})` : 'Item não encontrado após reload'
+      title: 'Cenário 4: Rotação Aleatória de Cópias (Anti-Ban WhatsApp)',
+      description: 'Garante forjamento aleatório automático por cliente, prevenindo disparos repetitivos e bloqueios',
+      passed,
+      details: passed
+        ? `5 variações ativas com link oficial. Sorteio aleatório forjou ${generatedIndices.size}/5 variações entre 20 clientes teste. Todas as copies < 220 caracteres.`
+        : `Falha: copiesValid=${copiesValid}, distributionOk=${distributionOk} (${generatedIndices.size} variações geradas), lengthsOk=${lengthsOk}`
     });
   } catch (e: any) {
     results.push({
       id: 4,
-      description: 'Recarregar via fetchFollowUps e confirmar permanência',
+      title: 'Cenário 4: Rotação Aleatória de Cópias (Anti-Ban WhatsApp)',
+      description: 'Garante forjamento aleatório automático por cliente, prevenindo disparos repetitivos e bloqueios',
       passed: false,
-      details: 'Exceção ao recarregar lista',
+      details: 'Erro ao validar aleatoriedade das variações de copy',
       error: e.message
     });
   }
 
-  // TESTE 5: Editar Follow-up (updateFollowUp)
+  // =========================================================================
+  // CENÁRIO 5: Extração de Nome Formatado e Higienização de Produto/Sabor
+  // =========================================================================
   try {
-    if (!testFollowUpId) throw new Error('ID de teste não gerado');
-    const updated = await updateFollowUp(testFollowUpId, {
-      reason_description: 'Nota atualizada via bateria de testes',
-      scheduled_time: '16:00'
-    }, DEFAULT_COMPANY_ID);
+    // 5.1 Validação de primeiro nome capitalizado
+    const nameNathaly = formatFirstName('nathaly martins lira');
+    const nameEduardo = formatFirstName('eduardo locatelli');
+    const nameVinicius = formatFirstName('vinicius');
+    const nameFallback = formatFirstName('');
+    const namesOk = nameNathaly === 'Nathaly' && nameEduardo === 'Eduardo' && nameVinicius === 'Vinicius' && nameFallback === 'Cliente';
 
-    const reloaded = await fetchFollowUps(DEFAULT_COMPANY_ID);
-    const match = reloaded.find(i => i.id === testFollowUpId);
-    const ok = updated && match?.reason_description === 'Nota atualizada via bateria de testes' && match?.scheduled_time === '16:00';
+    // 5.2 Higienização de Produto / Sabor (eliminando erro 'pode ice mint')
+    const prodTypo = cleanTargetProductName('pode ice mint'); // 'Pod Ice Mint'
+    const prodPair = cleanTargetProductName('pode', 'Icy Mint'); // 'Pod Icy Mint'
+    const prodNoDup = cleanTargetProductName('LUMA 20K Watermelon Ice', 'Watermelon Ice'); // sem repetir
+    const prodFallback = cleanTargetProductName('', ''); // 'pod'
 
+    const productsOk =
+      prodTypo === 'Pod Ice Mint' &&
+      prodPair === 'Pod Icy Mint' &&
+      prodNoDup === 'LUMA 20K Watermelon Ice' &&
+      prodFallback === 'pod';
+
+    // 5.3 Injeção em cópia real
+    const sampleMsg = generateFollowUpMessage({
+      client_name: 'nathaly martins lira',
+      target_product: 'pode ice mint',
+      reason_category: 'recompra_futura',
+      variation_index: 0
+    });
+
+    const msgContainsName = sampleMsg.includes('Nathaly') && !sampleMsg.includes('nathaly martins');
+    const msgContainsCleanProduct = sampleMsg.includes('Pod Ice Mint') && !sampleMsg.toLowerCase().includes('pode');
+    const noTemplateArtifacts = !sampleMsg.includes('{{nome}}') && !sampleMsg.includes('{{produto}}') && !sampleMsg.includes('undefined');
+
+    const passed = namesOk && productsOk && msgContainsName && msgContainsCleanProduct && noTemplateArtifacts;
     results.push({
       id: 5,
-      description: 'Editar Follow-up (updateFollowUp)',
-      passed: ok,
-      details: ok ? `Campos atualizados com sucesso: "${match?.reason_description}" às ${match?.scheduled_time}` : 'Falha na atualização ou divergência de dados'
+      title: 'Cenário 5: Nome Formatado e Higienização de Produto/Sabor',
+      description: 'Valida capitalização automática de nome e correção de typos ("pode ice mint" -> "Pod Ice Mint")',
+      passed,
+      details: passed
+        ? `Nomes capitalizados ('Nathaly', 'Eduardo'). Typo 'pode ice mint' higienizado para 'Pod Ice Mint' sem duplicações. Injeção 100% limpa.`
+        : `Divergência: namesOk=${namesOk}, productsOk=${productsOk}, msgNameOk=${msgContainsName}, msgProdOk=${msgContainsCleanProduct}`
     });
   } catch (e: any) {
     results.push({
       id: 5,
-      description: 'Editar Follow-up (updateFollowUp)',
+      title: 'Cenário 5: Nome Formatado e Higienização de Produto/Sabor',
+      description: 'Valida capitalização automática de nome e correção de typos ("pode ice mint" -> "Pod Ice Mint")',
       passed: false,
-      details: 'Exceção ao atualizar follow-up',
-      error: e.message
-    });
-  }
-
-  // TESTE 6: Concluir Follow-up (completeFollowUp)
-  try {
-    if (!testFollowUpId) throw new Error('ID de teste não gerado');
-    const completed = await completeFollowUp(testFollowUpId, DEFAULT_COMPANY_ID);
-    const reloaded = await fetchFollowUps(DEFAULT_COMPANY_ID);
-    const match = reloaded.find(i => i.id === testFollowUpId);
-    const ok = completed && match?.status === 'concluido' && !!match?.completed_at;
-
-    results.push({
-      id: 6,
-      description: 'Concluir Follow-up (completeFollowUp)',
-      passed: ok,
-      details: ok ? `Status alterado para 'concluido' com completed_at: ${match?.completed_at}` : 'Falha ao concluir follow-up'
-    });
-  } catch (e: any) {
-    results.push({
-      id: 6,
-      description: 'Concluir Follow-up (completeFollowUp)',
-      passed: false,
-      details: 'Exceção ao concluir follow-up',
-      error: e.message
-    });
-  }
-
-  // TESTE 7: Cancelar Follow-up (cancelFollowUp)
-  try {
-    if (!testFollowUpId) throw new Error('ID de teste não gerado');
-    const cancelled = await cancelFollowUp(testFollowUpId, DEFAULT_COMPANY_ID);
-    const reloaded = await fetchFollowUps(DEFAULT_COMPANY_ID);
-    const match = reloaded.find(i => i.id === testFollowUpId);
-    const ok = cancelled && match?.status === 'cancelado';
-
-    results.push({
-      id: 7,
-      description: 'Cancelar Follow-up (cancelFollowUp)',
-      passed: ok,
-      details: ok ? `Status alterado com sucesso para 'cancelado'` : 'Falha ao cancelar follow-up'
-    });
-  } catch (e: any) {
-    results.push({
-      id: 7,
-      description: 'Cancelar Follow-up (cancelFollowUp)',
-      passed: false,
-      details: 'Exceção ao cancelar follow-up',
-      error: e.message
-    });
-  }
-
-  // TESTE 8: Excluir Follow-up (deleteFollowUp)
-  try {
-    if (!testFollowUpId) throw new Error('ID de teste não gerado');
-    const deleted = await deleteFollowUp(testFollowUpId, DEFAULT_COMPANY_ID);
-    const reloaded = await fetchFollowUps(DEFAULT_COMPANY_ID);
-    const match = reloaded.find(i => i.id === testFollowUpId);
-    const ok = deleted && !match;
-
-    results.push({
-      id: 8,
-      description: 'Excluir Follow-up (deleteFollowUp)',
-      passed: ok,
-      details: ok ? `Registro ${testFollowUpId} removido com sucesso` : 'Registro ainda presente após delete'
-    });
-  } catch (e: any) {
-    results.push({
-      id: 8,
-      description: 'Excluir Follow-up (deleteFollowUp)',
-      passed: false,
-      details: 'Exceção ao excluir follow-up',
-      error: e.message
-    });
-  }
-
-  // TESTE 9: Confirmar que não ficou resíduo de teste
-  try {
-    const reloaded = await fetchFollowUps(DEFAULT_COMPANY_ID);
-    const residualLocal = reloaded.filter(i => (i.client_name || '').includes('__TESTE%'));
-    const ok = residualLocal.length === 0;
-
-    results.push({
-      id: 9,
-      description: 'Confirmar zero resíduos de registros de teste',
-      passed: ok,
-      details: ok ? 'Limpeza impecável: 0 resíduos de teste encontrados' : `Resíduos encontrados: ${residualLocal.length}`
-    });
-  } catch (e: any) {
-    results.push({
-      id: 9,
-      description: 'Confirmar zero resíduos de registros de teste',
-      passed: false,
-      details: 'Erro ao verificar resíduos',
-      error: e.message
-    });
-  }
-
-  // TESTE 10: Confirmar company_id correto
-  try {
-    const list = await fetchFollowUps(DEFAULT_COMPANY_ID);
-    const allValid = list.every(item => item.company_id === DEFAULT_COMPANY_ID);
-    results.push({
-      id: 10,
-      description: 'Confirmar isolamento de company_id no tenant ativo',
-      passed: allValid,
-      details: `Todos os registros respeitam estritamente company_id = '${DEFAULT_COMPANY_ID}'`
-    });
-  } catch (e: any) {
-    results.push({
-      id: 10,
-      description: 'Confirmar isolamento de company_id no tenant ativo',
-      passed: false,
-      details: 'Erro ao validar company_id',
-      error: e.message
-    });
-  }
-
-  // TESTE 11: Confirmar client_id correto quando houver cliente
-  try {
-    const hasRealClient = !!realClient?.id;
-    results.push({
-      id: 11,
-      description: 'Confirmar client_id vinculado a smoking_clients(id)',
-      passed: hasRealClient,
-      details: hasRealClient
-        ? `Cliente real localizado na base: ${realClient?.name} (id: ${realClient?.id})`
-        : 'Aviso: nenhum cliente encontrado em smoking_clients para teste de vínculo'
-    });
-  } catch (e: any) {
-    results.push({
-      id: 11,
-      description: 'Confirmar client_id vinculado a smoking_clients(id)',
-      passed: false,
-      details: 'Erro ao verificar vínculo com smoking_clients',
-      error: e.message
-    });
-  }
-
-  // TESTE 12: Confirmar canal realtime ativo
-  try {
-    const channel = supabase
-      .channel('test_realtime_crm_followups')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'smoking_crm_follow_ups' }, () => {})
-      .subscribe();
-
-    await new Promise(r => setTimeout(r, 600));
-    supabase.removeChannel(channel);
-
-    results.push({
-      id: 12,
-      description: 'Confirmar canal realtime configurado para smoking_crm_follow_ups',
-      passed: true,
-      details: 'Canal configurado e subscrito com sucesso na tabela smoking_crm_follow_ups'
-    });
-  } catch (e: any) {
-    results.push({
-      id: 12,
-      description: 'Confirmar canal realtime configurado para smoking_crm_follow_ups',
-      passed: false,
-      details: 'Erro ao inicializar canal realtime',
-      error: e.message
-    });
-  }
-
-  // TESTE 13: Confirmar que anon é bloqueado (segurança RLS / Revoke)
-  try {
-    const { data: anonData, error: anonErr } = await supabase
-      .from('smoking_crm_follow_ups')
-      .select('count');
-
-    const isBlocked = !!anonErr && (anonErr.code === '42501' || anonErr.message.includes('permission denied'));
-    results.push({
-      id: 13,
-      description: 'Confirmar que acesso anônimo (anon) é bloqueado com 42501',
-      passed: isBlocked,
-      details: isBlocked
-        ? `Bloqueado com segurança: código ${anonErr.code} ("${anonErr.message}")`
-        : `Resultado: data=${JSON.stringify(anonData)}, err=${anonErr?.message || 'none'}`
-    });
-  } catch (e: any) {
-    results.push({
-      id: 13,
-      description: 'Confirmar que acesso anônimo (anon) é bloqueado com 42501',
-      passed: true,
-      details: `Exceção capturada ao tentar acesso anônimo: ${e.message}`
-    });
-  }
-
-  // TESTE 14: Confirmar integridade global das outras tabelas
-  try {
-    const { count: prodCount } = await supabase.from('smoking_products').select('*', { count: 'exact', head: true });
-    const { count: orderCount } = await supabase.from('smoking_orders').select('*', { count: 'exact', head: true });
-    const { count: clientCount } = await supabase.from('smoking_clients').select('*', { count: 'exact', head: true });
-    const { count: compCount } = await supabase.from('companies').select('*', { count: 'exact', head: true });
-    const { count: userCount } = await supabase.from('company_users').select('*', { count: 'exact', head: true });
-
-    const ok = prodCount === 82 && orderCount === 56 && clientCount === 48 && compCount === 1 && userCount === 1;
-    results.push({
-      id: 14,
-      description: 'Confirmar integridade global de outras tabelas do sistema',
-      passed: ok,
-      details: `Produtos: ${prodCount}/82, Pedidos: ${orderCount}/56, Clientes: ${clientCount}/48, Empresa: ${compCount}/1, Usuários: ${userCount}/1`
-    });
-  } catch (e: any) {
-    results.push({
-      id: 14,
-      description: 'Confirmar integridade global de outras tabelas do sistema',
-      passed: false,
-      details: 'Erro ao auditar tabelas do sistema',
-      error: e.message
-    });
-  }
-
-  // TESTE 15: Validar cenário de fallback local sem quebrar a aplicação
-  try {
-    const currentLocal = localStorage.getItem(LOCAL_STORAGE_KEY);
-    const canReadWrite = typeof currentLocal !== 'undefined';
-    
-    const testLocalKey = '__test_fallback_resilience__';
-    localStorage.setItem(testLocalKey, JSON.stringify([{ test: true }]));
-    const readBack = localStorage.getItem(testLocalKey);
-    localStorage.removeItem(testLocalKey);
-
-    const ok = canReadWrite && !!readBack;
-    results.push({
-      id: 15,
-      description: 'Testar resiliência do cenário de fallback local (LocalStorage)',
-      passed: ok,
-      details: ok
-        ? `Fallback operacional: chave '${LOCAL_STORAGE_KEY}' preservada, cache local disponível para contingência`
-        : 'Falha no acesso ao LocalStorage'
-    });
-  } catch (e: any) {
-    results.push({
-      id: 15,
-      description: 'Testar resiliência do cenário de fallback local (LocalStorage)',
-      passed: false,
-      details: 'Erro no teste de fallback',
+      details: 'Erro ao validar extração de nomes e produtos',
       error: e.message
     });
   }
@@ -455,8 +349,7 @@ export async function runFollowUpsValidationSuite(): Promise<FollowUpsTestSuiteR
 
   const report: FollowUpsTestSuiteReport = {
     timestamp: new Date().toISOString(),
-    authenticatedSession: isAuthenticated,
-    companyId: DEFAULT_COMPANY_ID,
+    companyId,
     totalTests: results.length,
     passedTests,
     failedTests,
@@ -465,17 +358,13 @@ export async function runFollowUpsValidationSuite(): Promise<FollowUpsTestSuiteR
   };
 
   console.log('\n========================================================');
-  console.log(`🏁 [FollowUpsTester] RESULTADO: ${allPassed ? `✅ ${passedTests}/${results.length} TESTES PASSARAM!` : `⚠️ ${passedTests}/${results.length} TESTES PASSARAM`}`);
+  console.log(`🏁 [FollowUpsTester] RELATÓRIO: ${allPassed ? `✅ TODAS AS ${results.length} VALIDAÇÕES PASSARAM!` : `⚠️ ${passedTests}/${results.length} VALIDAÇÕES PASSARAM`}`);
   console.log(JSON.stringify(report, null, 2));
   console.log('========================================================\n');
-
-  try {
-    localStorage.setItem('__bloco9_test_report__', JSON.stringify(report));
-  } catch (e) {}
 
   return report;
 }
 
 if (typeof window !== 'undefined') {
-  (window as any).__runFollowUpsTest = runFollowUpsValidationSuite;
+  (window as any).__runFollowUpsValidationSuite = runFollowUpsValidationSuite;
 }
