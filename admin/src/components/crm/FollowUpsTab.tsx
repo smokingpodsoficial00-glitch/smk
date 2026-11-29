@@ -10,6 +10,7 @@ import {
   deleteFollowUp, 
   updateFollowUp, 
   isWithinSafeDispatchWindow,
+  SAFE_DISPATCH_WINDOW,
   sync21DaysReplenishmentFollowUps,
   syncFollowUpsWithBackend,
   executeAutoDispatchBatch,
@@ -426,7 +427,9 @@ export function FollowUpsTab() {
                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 animate-pulse'
                   : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
               }`}>
-                {windowCheck.inWindow ? '🟢 Janela Segura Aberta (10h-22h)' : '🌙 Fora da Janela (10h-22h)'}
+                {windowCheck.inWindow
+                  ? `🟢 Janela Segura Aberta (${SAFE_DISPATCH_WINDOW.startHour}h-${SAFE_DISPATCH_WINDOW.endHour}h)`
+                  : `🌙 Fora da Janela (${SAFE_DISPATCH_WINDOW.startHour}h-${SAFE_DISPATCH_WINDOW.endHour}h)`}
               </span>
               {serverAutoDispatchActive === true ? (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">

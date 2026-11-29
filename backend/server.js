@@ -2468,8 +2468,8 @@ async function runSchedulerForCompany(companyId) {
 
 const OFFICIAL_FOLLOWUP_CATALOG_URL = 'https://smokingproject01.vercel.app/?src=followup21d';
 const REPLENISHMENT_CYCLE_DAYS_SERVER = 21;
-const FOLLOWUP_SAFE_START_HOUR = 10;
-const FOLLOWUP_SAFE_END_HOUR = 22;
+const FOLLOWUP_SAFE_START_HOUR = 14;
+const FOLLOWUP_SAFE_END_HOUR = 19;
 const REPLENISHMENT_SHORT_VARIATIONS = [
   `Salve, {{nome}}, tudo bem? Eu vi que faz um tempo desde a sua última compra do seu {{produto}}. Gostaria de já ir separando o seu?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
   `Opa, {{nome}}, beleza? Vi aqui sua última compra do seu {{produto}}. Quer que eu já deixe o seu próximo separado?\n\n${OFFICIAL_FOLLOWUP_CATALOG_URL}`,
