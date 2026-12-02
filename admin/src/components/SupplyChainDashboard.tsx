@@ -533,20 +533,40 @@ export default function SupplyChainDashboard() {
   const fetchImagesInBackground = async (items: any[]) => {
     if (!items || items.length === 0) return;
 
-    const modelToSampleIdMap: Record<string, string> = {};
+    const modelToIdsMap: Record<string, string[]> = {};
     items.forEach((p: any) => {
       const brandName = (p.brand || "Genérico").trim();
       const modelName = (p.name || "Pod").trim();
       const groupKey = `${brandName.toLowerCase()}__${modelName.toLowerCase()}`;
-      if (!productImageCacheRef.current[groupKey] && !modelToSampleIdMap[groupKey]) {
-        modelToSampleIdMap[groupKey] = p.id;
+      if (!productImageCacheRef.current[groupKey]) {
+        if (!modelToIdsMap[groupKey]) modelToIdsMap[groupKey] = [];
+        modelToIdsMap[groupKey].push(p.id);
       }
     });
 
-    const repIds = Object.values(modelToSampleIdMap);
+    const groupKeys = Object.keys(modelToIdsMap);
+    const repIds = groupKeys.map(k => modelToIdsMap[k][0]).filter(Boolean);
     if (repIds.length === 0) return;
 
     try {
+      const newImages: Record<string, string> = {};
+      const foundKeys = new Set<string>();
+
+      const processRecords = (records: any[] | null) => {
+        if (!records || records.length === 0) return;
+        records.forEach((rec: any) => {
+          if (rec.image_url) {
+            const brandName = (rec.brand || "Genérico").trim();
+            const modelName = (rec.name || "Pod").trim();
+            const gKey = `${brandName.toLowerCase()}__${modelName.toLowerCase()}`;
+            productImageCacheRef.current[gKey] = rec.image_url;
+            productImageCacheRef.current[rec.id] = rec.image_url;
+            newImages[gKey] = rec.image_url;
+            foundKeys.add(gKey);
+          }
+        });
+      };
+
       const { data: imgRecords, error: imgError } = await supabase
         .from("smoking_products")
         .select("id, brand, name, image_url")
@@ -559,19 +579,27 @@ export default function SupplyChainDashboard() {
         return;
       }
 
-      if (imgRecords && imgRecords.length > 0) {
-        const newImages: Record<string, string> = {};
-        imgRecords.forEach((rec: any) => {
-          if (rec.image_url) {
-            const brandName = (rec.brand || "Genérico").trim();
-            const modelName = (rec.name || "Pod").trim();
-            const gKey = `${brandName.toLowerCase()}__${modelName.toLowerCase()}`;
-            productImageCacheRef.current[gKey] = rec.image_url;
-            productImageCacheRef.current[rec.id] = rec.image_url;
-            newImages[gKey] = rec.image_url;
-          }
-        });
+      processRecords(imgRecords);
 
+      // Fallback para variantes irmãs caso o 1º sabor do modelo estivesse sem foto
+      const fallbackIds: string[] = [];
+      groupKeys.forEach(gKey => {
+        if (!foundKeys.has(gKey) && modelToIdsMap[gKey].length > 1) {
+          fallbackIds.push(...modelToIdsMap[gKey].slice(1));
+        }
+      });
+
+      if (fallbackIds.length > 0) {
+        const { data: siblingRecords } = await supabase
+          .from("smoking_products")
+          .select("id, brand, name, image_url")
+          .in("id", fallbackIds)
+          .not("image_url", "is", null)
+          .neq("image_url", "");
+        processRecords(siblingRecords);
+      }
+
+      if (Object.keys(newImages).length > 0) {
         setModelImagesMap(prev => {
           const updated = { ...prev, ...newImages };
           try {
@@ -952,6 +980,8 @@ export default function SupplyChainDashboard() {
 
       alert(`Modelo "${getGroupDisplayName(newBrandName, newModelName)}" cadastrado com sucesso com ${flavorsToCreate.length} sabor(es)!`);
 
+      broadcastLiveCatalogSync({ type: "IMAGES_UPDATED", company_id: targetCompanyId });
+
       // Forçar recarregamento completo dos dados incluindo imagens
       await fetchData(true);
     } catch (err: any) {
@@ -977,7 +1007,18 @@ export default function SupplyChainDashboard() {
         return updated;
       });
       setProducts(prev => prev.map(p => ids.includes(p.id) ? { ...p, image_url: newImageUrl } : p));
-      await supabase.from("smoking_products").update({ image_url: newImageUrl }).in("id", ids).eq("company_id", targetCompanyId);
+      const { error: imgUpdateErr } = await supabase
+        .from("smoking_products")
+        .update({ image_url: newImageUrl })
+        .in("id", ids)
+        .eq("company_id", targetCompanyId);
+      if (imgUpdateErr) {
+        console.error("Erro ao persistir imagem do modelo no Supabase:", imgUpdateErr);
+        alert("Não foi possível salvar a foto no banco de dados. Tente novamente.");
+        fetchData(false);
+        return;
+      }
+      broadcastLiveCatalogSync({ type: "IMAGES_UPDATED", company_id: targetCompanyId });
     } catch (err) {
       console.error("Erro ao atualizar imagem do modelo:", err);
       fetchData(false);
@@ -1105,6 +1146,7 @@ export default function SupplyChainDashboard() {
       }
 
       setProducts(prev => [createdFlavor, ...prev]);
+      broadcastLiveCatalogSync({ type: "IMAGES_UPDATED", company_id: targetCompanyId });
       await fetchData(true);
       return true;
     } catch (err: any) {
@@ -1398,6 +1440,7 @@ export default function SupplyChainDashboard() {
         alert("Não foi possível salvar as alterações no banco de dados. Tente novamente.");
         await fetchData(false);
       } else {
+        broadcastLiveCatalogSync({ type: "IMAGES_UPDATED", company_id: targetCompanyId });
         alert("Produto atualizado com sucesso.");
         await fetchData(false);
         setEditingFullProduct(null);
@@ -1493,6 +1536,7 @@ export default function SupplyChainDashboard() {
         return false;
       }
 
+      broadcastLiveCatalogSync({ type: "IMAGES_UPDATED", company_id: targetCompanyId });
       await fetchData(true);
       return true;
     } catch (err: any) {

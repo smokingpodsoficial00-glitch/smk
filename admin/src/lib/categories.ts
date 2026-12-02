@@ -74,7 +74,7 @@ export function saveLocalCategoryMappings(mappings: Record<string, { category_id
  * entre Admin e Catálogo, mesmo em domínios/dispositivos separados.
  */
 export async function broadcastLiveCatalogSync(payload: {
-  type: "CATEGORIES_UPDATED" | "CONFIG_UPDATED" | "STOCK_UPDATED";
+  type: "CATEGORIES_UPDATED" | "CONFIG_UPDATED" | "STOCK_UPDATED" | "IMAGES_UPDATED";
   company_id: string;
   category_mappings?: Record<string, { category_ids: string[]; display_order: number }>;
   config?: any;

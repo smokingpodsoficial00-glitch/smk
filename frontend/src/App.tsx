@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, lazy, Suspense } from "react";
+import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { Hero } from "@/components/Hero";
 import { ProductCard } from "@/components/ProductCard";
 import { CartBar } from "@/components/CartBar";
@@ -6,7 +6,7 @@ import { CartSheet } from "@/components/CartSheet";
 import { FlavorSheet } from "@/components/FlavorSheet";
 import { CartProvider } from "@/lib/cart";
 import type { SortOption } from "@/components/SortDropdown";
-import { fetchProductsFromSupabase, resolveCatalogCompanyId, type Product, type PodModel } from "@/lib/products";
+import { fetchProductsFromSupabase, getInitialCachedModelImages, getModelImageKey, resolveCatalogCompanyId, type Product, type PodModel } from "@/lib/products";
 import { fetchCategories, fetchProductCategoryMappings, saveLocalCategoryMappings, LIVE_CATALOG_CHANNEL, DEFAULT_CATEGORIES, type Category } from "@/lib/categories";
 import { useStoreConfig, fetchConfig, applyInstantConfigPatch } from "@/lib/useStoreConfig";
 import { supabase } from "@/lib/supabase";
@@ -83,7 +83,7 @@ function MainApp() {
 function Menu({ onBackToHub }: { onBackToHub: () => void }) {
   const { config } = useStoreConfig();
   const [productList, setProductList] = useState<Product[]>([]);
-  const [hydratedImages, setHydratedImages] = useState<Record<string, string>>({});
+  const [hydratedImages, setHydratedImages] = useState<Record<string, string>>(() => getInitialCachedModelImages());
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
   const [categoryMappings, setCategoryMappings] = useState<Record<string, { category_ids: string[]; display_order: number }>>({});
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(null);
@@ -95,7 +95,8 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
   const [cartOpen, setCartOpen] = useState(false);
   const [selectedModelName, setSelectedModelName] = useState<string | null>(null);
 
-  let isSyncingLive = false;
+  const isSyncingLiveRef = useRef(false);
+  const lastFullImageRefreshRef = useRef(0);
 
   const loadProducts = async () => {
     let companyId = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
@@ -128,9 +129,11 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
       if (catMap?.productMap) setCategoryMappings(catMap.productMap);
     } catch (err) {
       console.error("Aviso ao carregar dados do catálogo:", err);
-      // Fallback seguro: tenta obter ao menos a lista de produtos
+      // Fallback seguro: tenta obter ao menos a lista de produtos (também hidratando fotos!)
       try {
-        const fallbackData = await fetchProductsFromSupabase(companyId);
+        const fallbackData = await fetchProductsFromSupabase(companyId, (imgMap) => {
+          setHydratedImages(imgMap);
+        });
         if (fallbackData && fallbackData.length > 0) {
           setProductList(fallbackData);
         }
@@ -141,40 +144,47 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
     }
   };
 
-  // Sincronização leve ao vivo: atualiza estoque, visibilidade e destaques (⭐) sem travar a interface
-  const syncLiveCatalog = async () => {
-    if (isSyncingLive) return;
-    isSyncingLive = true;
+  // Sincronização leve ao vivo: atualiza estoque, fotos, visibilidade e destaques (⭐) sem travar a interface
+  const syncLiveCatalog = async (forceRefreshImages = false) => {
+    if (isSyncingLiveRef.current) return;
+    isSyncingLiveRef.current = true;
     try {
       const companyId = await resolveCatalogCompanyId();
+      if (forceRefreshImages) {
+        lastFullImageRefreshRef.current = Date.now();
+      }
       const [data, catMap] = await Promise.all([
-        fetchProductsFromSupabase(companyId, (imgMap) => {
-          setHydratedImages(imgMap);
-        }),
+        fetchProductsFromSupabase(
+          companyId,
+          (imgMap) => {
+            setHydratedImages(imgMap);
+          },
+          { forceRefreshImages }
+        ),
         fetchProductCategoryMappings(companyId),
         fetchConfig()
       ]);
       if (data && data.length > 0) setProductList(data);
       if (catMap?.productMap) setCategoryMappings(catMap.productMap);
     } catch {} finally {
-      isSyncingLive = false;
+      isSyncingLiveRef.current = false;
     }
   };
 
   useEffect(() => {
     loadProducts();
 
-    // 1. Inscrição Postgres CDC para atualizações no estoque, catálogo e configurações
+    // 1. Inscrição Postgres CDC para atualizações no estoque, catálogo, fotos e configurações
     const subscription = supabase
       .channel("public:realtime_menu")
       .on("postgres_changes", { event: "*", schema: "public", table: "smoking_products" }, () => {
-        syncLiveCatalog();
+        syncLiveCatalog(true);
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "companies" }, () => {
-        syncLiveCatalog();
+        syncLiveCatalog(false);
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "product_categories" }, () => {
-        syncLiveCatalog();
+        syncLiveCatalog(false);
       })
       .subscribe();
 
@@ -190,7 +200,7 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
         } else if (payload && payload.type === "CONFIG_UPDATED" && payload.config) {
           applyInstantConfigPatch(payload.config);
         } else {
-          syncLiveCatalog();
+          syncLiveCatalog(true);
         }
       })
       .subscribe();
@@ -204,19 +214,21 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
           if (ev.data && ev.data.type === "CATEGORIES_UPDATED" && ev.data.category_mappings) {
             setCategoryMappings({ ...ev.data.category_mappings });
           } else {
-            syncLiveCatalog();
+            syncLiveCatalog(true);
           }
         };
       }
     } catch {}
 
-    // 4. Revalidação instantânea ao focar a aba/janela + polling leve de 2.5s
+    // 4. Revalidação instantânea ao focar a aba/janela + polling leve
     const handleFocus = () => {
-      syncLiveCatalog();
+      const shouldRefreshImages = (Date.now() - lastFullImageRefreshRef.current) > 15000;
+      syncLiveCatalog(shouldRefreshImages);
     };
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        syncLiveCatalog();
+        const shouldRefreshImages = (Date.now() - lastFullImageRefreshRef.current) > 15000;
+        syncLiveCatalog(shouldRefreshImages);
       }
     };
     window.addEventListener("focus", handleFocus);
@@ -224,7 +236,7 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
 
     const pollInterval = setInterval(() => {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
-        syncLiveCatalog();
+        syncLiveCatalog(false);
       }
     }, 25000);
 
@@ -253,8 +265,8 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
 
       const modelDisplayName = p.name.toLowerCase().includes(p.brand.toLowerCase()) ? p.name : `${p.brand} ${p.name}`;
       const groupKey = `${p.brand}-${modelDisplayName}`.toLowerCase();
-      const gKeyCache = `${(p.brand || "").trim().toLowerCase()}__${(p.name || "").trim().toLowerCase()}`;
-      const effectiveImage = p.image_url || hydratedImages[p.id] || hydratedImages[gKeyCache] || "";
+      const gKeyCache = getModelImageKey(p.brand, p.name);
+      const effectiveImage = hydratedImages[gKeyCache] || hydratedImages[p.id] || p.image_url || "";
 
       if (!map.has(groupKey)) {
         map.set(groupKey, {
@@ -270,8 +282,8 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
         });
       }
       const entry = map.get(groupKey)!;
-      entry.rawVariants.push(effectiveImage && !p.image_url ? { ...p, image_url: effectiveImage } : p);
-      if (!entry.model.image_url && effectiveImage) {
+      entry.rawVariants.push(effectiveImage && effectiveImage !== p.image_url ? { ...p, image_url: effectiveImage } : p);
+      if (effectiveImage && entry.model.image_url !== effectiveImage) {
         entry.model.image_url = effectiveImage;
       }
     }

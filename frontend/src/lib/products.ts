@@ -36,14 +36,55 @@ export const BRANDS = ["Ignite", "Elf Bar", "Lost Mary", "Waka", "Oxbar"] as con
 
 export const fallbackProducts: Product[] = [];
 
-const CATALOG_IMAGE_CACHE_KEY = "smk_catalog_model_images_v1";
+const LEGACY_CATALOG_IMAGE_CACHE_KEY = "smk_catalog_model_images_v1";
+const CATALOG_IMAGE_CACHE_KEY = "smk_catalog_model_images_v2";
+const EMPTY_IMAGE_RECHECK_TTL_MS = 5000;
 const memoryImageCache: Record<string, string> = {};
+const emptyImageCheckedAt: Record<string, number> = {};
+
+export function getModelImageKey(brand?: string, name?: string): string {
+  return `${(brand || "").trim().toLowerCase()}__${(name || "").trim().toLowerCase()}`;
+}
+
+export function getInitialCachedModelImages(): Record<string, string> {
+  return { ...memoryImageCache };
+}
+
+export function clearModelImageCache(groupKeys?: string[]): void {
+  if (groupKeys && groupKeys.length > 0) {
+    for (const k of groupKeys) {
+      delete memoryImageCache[k];
+      delete emptyImageCheckedAt[k];
+    }
+  } else {
+    for (const k of Object.keys(memoryImageCache)) delete memoryImageCache[k];
+    for (const k of Object.keys(emptyImageCheckedAt)) delete emptyImageCheckedAt[k];
+  }
+  try {
+    if (typeof window !== "undefined") {
+      if (Object.keys(memoryImageCache).length === 0) {
+        sessionStorage.removeItem(CATALOG_IMAGE_CACHE_KEY);
+      } else {
+        sessionStorage.setItem(CATALOG_IMAGE_CACHE_KEY, JSON.stringify(memoryImageCache));
+      }
+    }
+  } catch {}
+}
 
 try {
   if (typeof window !== "undefined") {
+    // Remove cache legado v1 que podia guardar "" (negative cache) para modelos cadastrados antes da foto
+    sessionStorage.removeItem(LEGACY_CATALOG_IMAGE_CACHE_KEY);
     const saved = sessionStorage.getItem(CATALOG_IMAGE_CACHE_KEY);
     if (saved) {
-      Object.assign(memoryImageCache, JSON.parse(saved));
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === "object") {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === "string" && v.trim().length > 0) {
+            memoryImageCache[k] = v;
+          }
+        }
+      }
     }
   }
 } catch {}
@@ -155,68 +196,135 @@ export function getCatalogCompanyId(): string {
 
 /**
  * Busca imagens de modelos que ainda não estão em cache (1 imagem por modelo único, reduzindo 5.3MB para ~0KB nos refreshes).
+ * Nunca grava "" (cache negativo) no sessionStorage, faz fallback em variantes irmãs caso a 1ª variante não tenha foto,
+ * e suporta forceRefresh para refletir fotos recém-adicionadas ou substituídas no estoque em tempo real.
  */
 export async function hydrateMissingModelImages(
   items: Product[],
-  onImagesLoaded?: (newMap: Record<string, string>) => void
+  onImagesLoaded?: (newMap: Record<string, string>) => void,
+  options?: { forceRefresh?: boolean }
 ): Promise<Record<string, string>> {
-  const missingRepIds: string[] = [];
-  const seenGroupKeys = new Set<string>();
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const now = Date.now();
+
+  const modelGroups = new Map<string, { repId: string; allIds: string[] }>();
 
   for (const p of items) {
-    const groupKey = `${(p.brand || "").trim().toLowerCase()}__${(p.name || "").trim().toLowerCase()}`;
-    if (p.image_url) {
+    const groupKey = getModelImageKey(p.brand, p.name);
+    if (p.image_url && p.image_url.trim().length > 0 && !forceRefresh) {
       memoryImageCache[groupKey] = p.image_url;
-      memoryImageCache[p.id] = p.image_url;
-      continue;
+      delete emptyImageCheckedAt[groupKey];
     }
-    if (memoryImageCache[groupKey] !== undefined || memoryImageCache[p.id] !== undefined) continue;
-    if (!seenGroupKeys.has(groupKey)) {
-      seenGroupKeys.add(groupKey);
-      missingRepIds.push(p.id);
+    const existing = modelGroups.get(groupKey);
+    if (!existing) {
+      modelGroups.set(groupKey, { repId: p.id, allIds: [p.id] });
+    } else {
+      existing.allIds.push(p.id);
     }
   }
 
-  if (missingRepIds.length === 0) {
+  const keysToQuery: string[] = [];
+  const repIdsToQuery: string[] = [];
+
+  for (const [groupKey, group] of modelGroups.entries()) {
+    const hasCachedImage = typeof memoryImageCache[groupKey] === "string" && memoryImageCache[groupKey].trim().length > 0;
+    if (!forceRefresh) {
+      if (hasCachedImage) continue;
+      const lastEmptyCheck = emptyImageCheckedAt[groupKey] || 0;
+      if (lastEmptyCheck > 0 && (now - lastEmptyCheck) < EMPTY_IMAGE_RECHECK_TTL_MS) continue;
+    }
+    keysToQuery.push(groupKey);
+    repIdsToQuery.push(group.repId);
+  }
+
+  if (repIdsToQuery.length === 0) {
     return memoryImageCache;
   }
 
   try {
-    const { data: imgRows } = await supabase
+    const foundKeys = new Set<string>();
+    let changed = false;
+
+    const applyRows = (rows: Array<{ id: string; brand?: string; name?: string; image_url?: string }> | null) => {
+      if (!rows || rows.length === 0) return;
+      for (const r of rows) {
+        if (r.image_url && r.image_url.trim().length > 0) {
+          const gKey = getModelImageKey(r.brand, r.name);
+          if (memoryImageCache[gKey] !== r.image_url) {
+            changed = true;
+          }
+          memoryImageCache[gKey] = r.image_url;
+          delete emptyImageCheckedAt[gKey];
+          foundKeys.add(gKey);
+        }
+      }
+    };
+
+    // Rodada 1 (rápida): consulta 1 ID representativo por modelo
+    const { data: imgRows, error: round1Err } = await supabase
       .from("smoking_products")
       .select("id, brand, name, image_url")
-      .in("id", missingRepIds)
+      .in("id", repIdsToQuery)
       .not("image_url", "is", null)
       .neq("image_url", "");
 
-    if (imgRows && imgRows.length > 0) {
-      for (const r of imgRows) {
-        if (r.image_url) {
-          const gKey = `${(r.brand || "").trim().toLowerCase()}__${(r.name || "").trim().toLowerCase()}`;
-          memoryImageCache[gKey] = r.image_url;
-          memoryImageCache[r.id] = r.image_url;
+    if (!round1Err) {
+      applyRows(imgRows as any);
+    }
+
+    // Rodada 2 (fallback): se algum modelo não tinha foto na 1ª variante, tenta as demais variantes daquele modelo
+    const fallbackSiblingIds: string[] = [];
+    for (const gKey of keysToQuery) {
+      if (foundKeys.has(gKey)) continue;
+      const group = modelGroups.get(gKey);
+      if (group && group.allIds.length > 1) {
+        for (const siblingId of group.allIds) {
+          if (siblingId !== group.repId) {
+            fallbackSiblingIds.push(siblingId);
+          }
         }
       }
     }
 
-    // Marca como vazia qualquer chave consultada que veio sem foto para não reconsultar
-    for (const p of items) {
-      const groupKey = `${(p.brand || "").trim().toLowerCase()}__${(p.name || "").trim().toLowerCase()}`;
-      if (memoryImageCache[groupKey] === undefined) {
-        memoryImageCache[groupKey] = "";
+    if (fallbackSiblingIds.length > 0) {
+      const { data: siblingImgRows, error: round2Err } = await supabase
+        .from("smoking_products")
+        .select("id, brand, name, image_url")
+        .in("id", fallbackSiblingIds)
+        .not("image_url", "is", null)
+        .neq("image_url", "");
+
+      if (!round2Err) {
+        applyRows(siblingImgRows as any);
       }
-      if (memoryImageCache[p.id] === undefined) {
-        memoryImageCache[p.id] = "";
+    }
+
+    // Para modelos que realmente vieram sem foto nesta consulta:
+    // registra apenas timestamp curto em memória (NUNCA persiste "" no sessionStorage!)
+    for (const gKey of keysToQuery) {
+      if (!foundKeys.has(gKey)) {
+        emptyImageCheckedAt[gKey] = Date.now();
+        if (forceRefresh && memoryImageCache[gKey]) {
+          delete memoryImageCache[gKey];
+          changed = true;
+        }
       }
     }
 
     try {
       if (typeof window !== "undefined") {
-        sessionStorage.setItem(CATALOG_IMAGE_CACHE_KEY, JSON.stringify(memoryImageCache));
+        // Salva apenas URLs/Base64 válidos indexados por modelo único (sem duplicar por ID)
+        const cleanToPersist: Record<string, string> = {};
+        for (const [k, v] of Object.entries(memoryImageCache)) {
+          if (typeof v === "string" && v.trim().length > 0) {
+            cleanToPersist[k] = v;
+          }
+        }
+        sessionStorage.setItem(CATALOG_IMAGE_CACHE_KEY, JSON.stringify(cleanToPersist));
       }
     } catch {}
 
-    if (onImagesLoaded && imgRows && imgRows.length > 0) {
+    if (onImagesLoaded && (changed || forceRefresh || foundKeys.size > 0)) {
       onImagesLoaded({ ...memoryImageCache });
     }
   } catch (e) {
@@ -228,7 +336,8 @@ export async function hydrateMissingModelImages(
 
 export async function fetchProductsFromSupabase(
   customCompanyId?: string,
-  onImagesHydrated?: (imgMap: Record<string, string>) => void
+  onImagesHydrated?: (imgMap: Record<string, string>) => void,
+  options?: { forceRefreshImages?: boolean }
 ): Promise<Product[]> {
   try {
     const companyId = customCompanyId || (await resolveCatalogCompanyId());
@@ -274,8 +383,8 @@ export async function fetchProductsFromSupabase(
             ? (item.discount_pct ? parseFloat(item.discount_pct) : (promoInfo?.discountPct || Math.round(((originalPrice - finalPrice) / originalPrice) * 100)))
             : 0;
 
-          const gKey = `${(item.brand || "").trim().toLowerCase()}__${(item.name || "").trim().toLowerCase()}`;
-          const cachedImg = memoryImageCache[item.id] || memoryImageCache[gKey] || "";
+          const gKey = getModelImageKey(item.brand, item.name);
+          const cachedImg = memoryImageCache[gKey] || "";
 
           return {
             id: item.id,
@@ -294,8 +403,10 @@ export async function fetchProductsFromSupabase(
           };
         });
 
-      // Hidrata apenas 1 imagem por modelo único em segundo plano (ou imediatamente se já em cache)
-      hydrateMissingModelImages(mapped, onImagesHydrated);
+      // Hidrata apenas 1 imagem por modelo único em segundo plano (ou revalida se forceRefreshImages)
+      hydrateMissingModelImages(mapped, onImagesHydrated, {
+        forceRefresh: Boolean(options?.forceRefreshImages),
+      });
 
       return mapped;
     }
