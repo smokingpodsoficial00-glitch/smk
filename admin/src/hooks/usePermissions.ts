@@ -21,8 +21,8 @@ export function usePermissions() {
     isSuperAdmin;
 
   const canAccess = (tabOrRoute: string): boolean => {
-    // Rota de Gestão e Vendas do SaaS é 100% restrita à conta oficial da Smoking Pods (Master)
-    if (tabOrRoute === 'gestao-saas') {
+    // Rotas exclusivas da conta principal Smoking Pods (Master) — não aparecem para outros clientes do SaaS
+    if (tabOrRoute === 'gestao-saas' || tabOrRoute === 'atacado') {
       return isSmokingPodsOfficial;
     }
 

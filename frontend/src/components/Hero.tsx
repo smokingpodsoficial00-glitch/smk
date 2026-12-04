@@ -5,7 +5,7 @@ import { useCart } from "@/lib/cart";
 import { useStoreConfig } from "@/lib/useStoreConfig";
 import { BrandDropdown } from "@/components/BrandDropdown";
 import { SortDropdown, type SortOption } from "@/components/SortDropdown";
-import { BlackFridayBanner } from "@/components/BlackFridayBanner";
+import { HeroCarousel } from "@/components/HeroCarousel";
 
 interface HeroProps {
   query: string;
@@ -89,8 +89,8 @@ export function Hero({
         </p>
       </div>
 
-      {/* Banner Oficial Black Friday (Canva) com botões mapeados */}
-      <BlackFridayBanner />
+      {/* Carrossel Principal (Black Friday + Quer Revender SMK) */}
+      <HeroCarousel />
 
       {/* Barra de Pesquisa Destacada - Largura alinhada com o Banner no Desktop */}
       <div className="mt-6 sm:mt-8 max-w-5xl xl:max-w-6xl mx-auto w-full px-2 sm:px-4">

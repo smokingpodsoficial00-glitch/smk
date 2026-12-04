@@ -619,6 +619,19 @@ export function MobileCRMView({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        {client.topSpenderRank && (
+                          <span
+                            className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border shrink-0 ${
+                              client.topSpenderRank === 1
+                                ? "bg-amber-500/20 text-amber-300 border-amber-400/50"
+                                : client.topSpenderRank === 2
+                                ? "bg-zinc-300/15 text-zinc-200 border-zinc-300/40"
+                                : "bg-orange-500/15 text-orange-300 border-orange-400/40"
+                            }`}
+                          >
+                            {client.topSpenderRank}º LTV
+                          </span>
+                        )}
                         <span className="text-sm font-extrabold text-white truncate">
                           {client.name || "Cliente"}
                         </span>
@@ -675,6 +688,19 @@ export function MobileCRMView({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        {client.topSpenderRank && (
+                          <span
+                            className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border shrink-0 ${
+                              client.topSpenderRank === 1
+                                ? "bg-amber-500/20 text-amber-300 border-amber-400/50"
+                                : client.topSpenderRank === 2
+                                ? "bg-zinc-300/15 text-zinc-200 border-zinc-300/40"
+                                : "bg-orange-500/15 text-orange-300 border-orange-400/40"
+                            }`}
+                          >
+                            {client.topSpenderRank}º LTV
+                          </span>
+                        )}
                         <span className="text-sm font-extrabold text-white truncate">
                           {client.name || "Cliente"}
                         </span>

@@ -37,6 +37,7 @@ export type RealClient = {
   lastActivityTimestamp?: number;
   clientCreatedAt?: string;
   lastReplenishmentAlertAt?: string | null;
+  topSpenderRank?: 1 | 2 | 3;
 };
 
 // Exportação de tempo de execução para compatibilidade
@@ -475,6 +476,44 @@ interface LiveClientsCacheEntry {
 
 const liveClientsCache = new Map<string, LiveClientsCacheEntry>();
 const CRM_CACHE_TTL_MS = 30_000; // 30 segundos de retenção em memória
+
+/**
+ * Ordenação oficial do CRM:
+ * - Posições 1, 2 e 3: os 3 clientes que mais gastaram (maior LTV), sempre no topo.
+ * - Restante da lista (4º em diante): por ordem da última venda (mais recente primeiro).
+ */
+export function sortClientsTop3ThenRecent(clients: RealClient[]): RealClient[] {
+  if (!Array.isArray(clients) || clients.length === 0) return [];
+
+  const top3 = [...clients]
+    .filter((c) => (Number(c.spent) || 0) > 0)
+    .sort((a, b) => {
+      const spentDiff = (Number(b.spent) || 0) - (Number(a.spent) || 0);
+      if (spentDiff !== 0) return spentDiff;
+      const timeDiff = (b.lastActivityTimestamp || 0) - (a.lastActivityTimestamp || 0);
+      if (timeDiff !== 0) return timeDiff;
+      return (a.name || '').localeCompare(b.name || '');
+    })
+    .slice(0, 3)
+    .map((c, idx) => ({
+      ...c,
+      topSpenderRank: (idx + 1) as 1 | 2 | 3,
+    }));
+
+  const top3Ids = new Set(top3.map((c) => c.id));
+
+  const rest = clients
+    .filter((c) => !top3Ids.has(c.id))
+    .map((c) => (c.topSpenderRank ? { ...c, topSpenderRank: undefined } : c))
+    .sort((a, b) => {
+      const timeA = a.lastActivityTimestamp || 0;
+      const timeB = b.lastActivityTimestamp || 0;
+      if (timeB !== timeA) return timeB - timeA;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+
+  return [...top3, ...rest];
+}
 
 /**
  * Invalida o cache em memória do CRM para um tenant específico ou para todos.
@@ -939,22 +978,17 @@ export async function fetchLiveClients(companyId?: string): Promise<RealClient[]
       }
     }
 
-    // 5. Ordenação Definitiva do CRM (Bloco 37):
-    // 1. data/hora do último pedido do cliente (lastActivityTimestamp);
-    // 2. se o cliente ainda não possuir pedido, usar created_at como fallback.
-    result.sort((a, b) => {
-      const timeA = a.lastActivityTimestamp || 0;
-      const timeB = b.lastActivityTimestamp || 0;
-      if (timeB !== timeA) return timeB - timeA;
-      return (a.name || '').localeCompare(b.name || '');
-    });
+    // 5. Ordenação Definitiva do CRM:
+    // - 1º, 2º e 3º lugares fixos no topo: maiores compradores (LTV / total gasto DESC);
+    // - Demais clientes (4º em diante): ordem da última venda (mais recente primeiro).
+    const sortedResult = sortClientsTop3ThenRecent(result);
 
       liveClientsCache.set(companyId, {
         timestamp: Date.now(),
-        data: result,
+        data: sortedResult,
       });
 
-      return result;
+      return sortedResult;
     } catch (err) {
       console.error("Erro ao buscar clientes do Supabase:", err);
       const entry = liveClientsCache.get(companyId);

@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { 
   LayoutDashboard, Package, PackageSearch, Users, Settings, CircleDollarSign, 
   Store, ChevronRight, LogOut, Megaphone, Scale, Compass, Crown, Sun, Moon, Menu, X, Smartphone, Bell,
-  Plus, MoreHorizontal
+  Plus, MoreHorizontal, Briefcase
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -49,6 +49,7 @@ export function DashboardLayout() {
     if (p.includes('/financeiro')) return 'Financeiro';
     if (p.includes('/estoque')) return 'Estoque';
     if (p.includes('/clientes')) return 'CRM';
+    if (p.includes('/atacado')) return 'Atacado B2B';
     if (p.includes('/marketing')) return 'Marketing';
     if (p.includes('/socios')) return 'Sócios';
     if (p.includes('/gestao-saas')) return 'SaaS';
@@ -63,6 +64,7 @@ export function DashboardLayout() {
     if (p.includes('/financeiro')) return <CircleDollarSign className="size-4 text-white" />;
     if (p.includes('/estoque')) return <PackageSearch className="size-4 text-white" />;
     if (p.includes('/clientes')) return <Users className="size-4 text-white" />;
+    if (p.includes('/atacado')) return <Briefcase className="size-4 text-amber-400" />;
     if (p.includes('/marketing')) return <Megaphone className="size-4 text-white" />;
     if (p.includes('/socios')) return <Crown className="size-4 text-white" />;
     if (p.includes('/gestao-saas')) return <Smartphone className="size-4 text-white" />;
@@ -182,6 +184,38 @@ export function DashboardLayout() {
                   Marketing
                   <span className="text-[9px] bg-white/10 text-white border border-white/20 px-1.5 py-0.5 rounded-full font-bold shadow-sm">
                     VIP
+                  </span>
+                </span>
+              )}
+            </NavLink>
+          )}
+
+          {/* Seção Exclusiva Smoking Pods (Conta Principal / Master) */}
+          {(canAccess('atacado') || canAccess('gestao-saas')) && (
+            <div className="h-px bg-amber-500/15 my-2 w-[85%] mx-auto" />
+          )}
+
+          {/* Atacado (B2B / Revenda) — Exclusivo Smoking Pods Master */}
+          {canAccess('atacado') && (
+            <NavLink 
+              to="/atacado"
+              title={collapsed ? "Atacado B2B (Exclusivo Smoking Pods)" : undefined}
+              className={({ isActive }) =>
+                `flex items-center gap-3 py-2.5 transition-all cursor-pointer w-full text-xs font-semibold ${
+                  collapsed ? 'justify-center px-3 rounded-xl' : 'pr-4'
+                } ${
+                  isActive 
+                    ? 'bg-emerald-500/15 text-emerald-300 font-extrabold border-l-2 border-emerald-400 pl-3.5 shadow-[0_0_15px_rgba(16,185,129,0.2)]' 
+                    : 'text-emerald-300/80 hover:bg-emerald-500/10 hover:text-emerald-200 border-l-2 border-transparent pl-4'
+                }`
+              }
+            >
+              <Briefcase className="size-4 shrink-0 text-emerald-400" />
+              {!collapsed && (
+                <span className="truncate flex items-center gap-2">
+                  Atacado
+                  <span className="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 px-1.5 py-0.5 rounded-full font-black shadow-sm tracking-wide">
+                    SMK
                   </span>
                 </span>
               )}
@@ -385,6 +419,27 @@ export function DashboardLayout() {
                   Operações & Marketing
                 </span>
                 <div className="grid grid-cols-2 gap-2 pt-1">
+                  {canAccess('atacado') && (
+                    <NavLink
+                      to="/atacado"
+                      onClick={() => setIsMoreSheetOpen(false)}
+                      className={({ isActive }) =>
+                        `flex items-center justify-between gap-2 p-3 rounded-2xl border transition-all ${
+                          isActive 
+                            ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 font-bold' 
+                            : 'bg-amber-500/5 border-amber-500/20 text-amber-300/90 hover:bg-amber-500/10'
+                        }`
+                      }
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Briefcase className="size-4 shrink-0 text-amber-400" />
+                        <span className="text-xs font-semibold truncate">Atacado</span>
+                      </div>
+                      <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded-full font-black">
+                        B2B
+                      </span>
+                    </NavLink>
+                  )}
                   {canAccess('marketing') && (
                     <NavLink
                       to="/marketing"

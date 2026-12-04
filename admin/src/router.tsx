@@ -13,6 +13,7 @@ const KanbanBoard = lazy(() => import('./components/KanbanBoard'));
 const FinanceDashboard = lazy(() => import('./components/FinanceDashboard'));
 const SupplyChainDashboard = lazy(() => import('./components/SupplyChainDashboard'));
 const CRMDashboard = lazy(() => import('./components/CRMDashboard'));
+const WholesaleDashboard = lazy(() => import('./components/WholesaleDashboard'));
 const MarketingModule = lazy(() => import('./components/MarketingModule'));
 const PartnersDashboard = lazy(() => import('./components/PartnersDashboard'));
 const SettingsPage = lazy(() => import('./components/SettingsPage'));
@@ -130,6 +131,14 @@ export const router = createBrowserRouter([
       {
         path: 'clientes',
         element: <SuspenseWrap><CRMDashboard /></SuspenseWrap>,
+      },
+      {
+        path: 'atacado',
+        element: (
+          <MasterAdminGuard>
+            <SuspenseWrap><WholesaleDashboard /></SuspenseWrap>
+          </MasterAdminGuard>
+        ),
       },
       {
         path: 'marketing',

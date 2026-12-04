@@ -393,8 +393,19 @@ export function RFMMatrix({ onSelectClient }: { onSelectClient: (client: RealCli
 
                       <td className="px-5 py-4" onClick={() => onSelectClient(client)}>
                         <div className="flex items-center gap-3">
-                          <div className="size-9 rounded-full bg-[#141414] flex items-center justify-center font-bold text-white border border-white/5 group-hover:border-white/20 transition-colors">
-                            {(client.name || 'C').charAt(0).toUpperCase()}
+                          <div
+                            className={`size-9 rounded-full flex items-center justify-center font-extrabold border transition-colors shrink-0 ${
+                              client.topSpenderRank === 1
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-400/50 text-xs'
+                                : client.topSpenderRank === 2
+                                ? 'bg-zinc-300/15 text-zinc-200 border-zinc-300/40 text-xs'
+                                : client.topSpenderRank === 3
+                                ? 'bg-orange-500/15 text-orange-300 border-orange-400/40 text-xs'
+                                : 'bg-[#141414] text-white border-white/5 group-hover:border-white/20'
+                            }`}
+                            title={client.topSpenderRank ? `${client.topSpenderRank}º maior comprador (LTV)` : undefined}
+                          >
+                            {client.topSpenderRank ? `${client.topSpenderRank}º` : (client.name || 'C').charAt(0).toUpperCase()}
                           </div>
                           <div>
                             <div className="font-bold text-white group-hover:text-emerald-400 transition-colors flex items-center gap-2">

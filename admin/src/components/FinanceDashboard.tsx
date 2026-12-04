@@ -57,10 +57,18 @@ import {
   Minus,
   ExternalLink,
   RefreshCw,
+  Briefcase,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { formatBRL } from "@/lib/cart";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
+import { usePermissions } from "../hooks/usePermissions";
+import {
+  loadWholesaleWorkspace,
+  computeWholesaleFinanceKPIs,
+  type WholesaleFinanceKPIs,
+} from "@/lib/wholesale";
 import { fetchProductCostsMap } from "../lib/productCosts";
 import { MobileFinanceView } from "./finance/MobileFinanceView";
 import { NationalSalesModal } from "./NationalSalesModal";
@@ -1168,7 +1176,33 @@ export default function FinanceDashboard({
   initialTab?: "visao-geral" | "24h" | "patrimonio" | "socios" | "faturamento" | "dre" | "caixa" | "pro-labore" | "resultados";
 } = {}) {
   const { user, company, companyUser, loading: authLoading, signOut } = useAuth();
+  const { isSmokingPodsOfficial } = usePermissions();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
+  const [wholesaleKPIs, setWholesaleKPIs] = useState<WholesaleFinanceKPIs | null>(null);
+
+  useEffect(() => {
+    if (!isSmokingPodsOfficial) {
+      setWholesaleKPIs(null);
+      return;
+    }
+    let mounted = true;
+    const loadWholesaleSummary = async () => {
+      try {
+        const ws = await loadWholesaleWorkspace(company?.id);
+        if (mounted) {
+          setWholesaleKPIs(computeWholesaleFinanceKPIs(ws.orders, ws.cashflowEntries));
+        }
+      } catch {}
+    };
+    void loadWholesaleSummary();
+    const onFocus = () => void loadWholesaleSummary();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      mounted = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [isSmokingPodsOfficial, company?.id]);
 
   // Estados de Controle de Erro e Ciclo de Vida da Consulta
   const [financeError, setFinanceError] = useState<{
@@ -1692,7 +1726,16 @@ export default function FinanceDashboard({
   const totalOrders = unified.totalOrders;
   const totalPodsSold = unified.totalPodsSold;
   const brandSales = unified.brandSales;
-  const realCash = unified.cash.realCash;
+  const retailRealCash = unified.cash.realCash;
+  const wholesaleRealCash = isSmokingPodsOfficial ? (wholesaleKPIs?.realWholesaleCashBalance || 0) : 0;
+  const realCash = Math.round((retailRealCash + wholesaleRealCash) * 100) / 100;
+  const isOfficialCashNegative = realCash < 0;
+  const officialCashStockCostPct =
+    realCash > 0 ? Math.min(100, Math.round((Math.max(0, unified.cash.cashStockCost) / realCash) * 100)) : 0;
+  const officialCashNetProfitPct =
+    realCash > 0 ? Math.min(100, Math.round((Math.max(0, unified.cash.cashNetProfit) / realCash) * 100)) : 0;
+  const officialCashWholesalePct =
+    realCash > 0 ? Math.min(100, Math.round((Math.max(0, wholesaleRealCash) / realCash) * 100)) : 0;
   const stockAssetCost = unified.stock.stockAssetCost;
   const stockAssetRetail = unified.stock.stockAssetRetail;
   const stockAssetUnits = unified.stock.totalUnitsInStock;
@@ -2886,38 +2929,46 @@ export default function FinanceDashboard({
       {/* ━━━ ABA 1: VISÃO GERAL (CAIXA REAL, CICLO ATUAL, ESTOQUE NA PRATELEIRA & EFICIÊNCIA COMERCIAL) ━━━ */}
       {mainTab === "visao-geral" && (
         <div className="space-y-6">
-        {/* ━━━ CAIXA REAL OFICIAL & SUBDIVISÃO DE REPOSIÇÃO E LUCRO (3 CARDS LADO A LADO) ━━━ */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4">
-          {/* Card 1: Caixa Real Oficial */}
+        {/* ━━━ CAIXA REAL OFICIAL & SUBDIVISÃO DE REPOSIÇÃO, LUCRO E ATACADO ━━━ */}
+        <div className={`grid grid-cols-1 md:grid-cols-2 ${isSmokingPodsOfficial ? "xl:grid-cols-4" : "lg:grid-cols-3"} gap-3.5 sm:gap-4`}>
+          {/* Card 1: Caixa Real Oficial (Consolidado: Varejo + Atacado para Smoking Pods) */}
           <div className={`p-5 sm:p-6 rounded-3xl border-2 space-y-3 relative overflow-hidden shadow-xl transition-all ${
-            unified.cash.isNegative
+            isOfficialCashNegative
               ? "bg-rose-500/10 border-rose-500/40"
               : "bg-gradient-to-br from-emerald-500/15 via-emerald-500/5 to-black/80 border-emerald-500/40 shadow-emerald-950/20"
           }`}>
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-2 ${
-                unified.cash.isNegative ? "text-rose-400" : "text-emerald-400"
+                isOfficialCashNegative ? "text-rose-400" : "text-emerald-400"
               }`}>
                 <Wallet className="size-5" />
                 <span>Caixa Real Oficial</span>
               </span>
               <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                unified.cash.isNegative
+                isOfficialCashNegative
                   ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
                   : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
               }`}>
-                {unified.cash.isNegative ? "Déficit Real" : "Superávit Real"}
+                {isOfficialCashNegative ? "Déficit Real" : "Superávit Real"}
               </span>
             </div>
 
             <div className="pt-1">
               <div className={`text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight ${
-                unified.cash.isNegative ? "text-rose-400" : "text-emerald-300"
+                isOfficialCashNegative ? "text-rose-400" : "text-emerald-300"
               }`}>
-                {formatBRL(unified.cash.realCash)}
+                {formatBRL(realCash)}
               </div>
               <p className="text-[11px] text-white/50 mt-1.5 leading-snug">
-                Liquidez total disponível em dinheiro líquido na empresa.
+                {isSmokingPodsOfficial && wholesaleRealCash !== 0 ? (
+                  <>
+                    Liquidez total na empresa (Varejo{" "}
+                    <strong className="text-white/80">{formatBRL(retailRealCash)}</strong> + Atacado{" "}
+                    <strong className="text-amber-300">{formatBRL(wholesaleRealCash)}</strong>).
+                  </>
+                ) : (
+                  "Liquidez total disponível em dinheiro líquido na empresa."
+                )}
               </p>
             </div>
           </div>
@@ -2930,7 +2981,7 @@ export default function FinanceDashboard({
                 <span>Custo Reposição (Caixa)</span>
               </span>
               <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-500/10 text-amber-300 border-amber-500/30">
-                {unified.cash.realCash > 0 ? `${unified.cash.cashStockCostPct}% do caixa` : "Fundo de Giro"}
+                {realCash > 0 ? `${officialCashStockCostPct}% do caixa` : "Fundo de Giro"}
               </span>
             </div>
 
@@ -2952,7 +3003,7 @@ export default function FinanceDashboard({
                 <span>Lucro Líquido Real (Caixa)</span>
               </span>
               <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-emerald-500/10 text-emerald-300 border-emerald-500/30">
-                {unified.cash.realCash > 0 ? `${unified.cash.cashNetProfitPct}% do caixa` : "Margem Livre"}
+                {realCash > 0 ? `${officialCashNetProfitPct}% do caixa` : "Margem Livre"}
               </span>
             </div>
 
@@ -2967,6 +3018,40 @@ export default function FinanceDashboard({
               </p>
             </div>
           </div>
+
+          {/* Card 4 (Exclusivo Smoking Pods): Fatia do Atacado dentro do Caixa Real Oficial */}
+          {isSmokingPodsOfficial && (
+            <div
+              onClick={() => navigate("/atacado")}
+              title="Abrir Central de Atacado B2B"
+              className="bg-gradient-to-br from-amber-500/10 via-[#0e0e10] to-black/90 border border-amber-500/35 hover:border-amber-400/65 rounded-3xl p-5 sm:p-6 space-y-3 relative overflow-hidden shadow-xl transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="text-xs font-black uppercase tracking-wider flex items-center gap-2 text-amber-300">
+                  <Briefcase className="size-5 text-amber-400" />
+                  <span>Caixa Real (Atacado)</span>
+                </span>
+                <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-500/15 text-amber-300 border-amber-500/35 inline-flex items-center gap-1">
+                  <span>{realCash > 0 ? `${officialCashWholesalePct}% do caixa` : "Atacado"}</span>
+                  <ArrowUpRight className="size-3 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                </span>
+              </div>
+
+              <div className="pt-1">
+                <div
+                  className={`text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight ${
+                    wholesaleRealCash < 0 ? "text-rose-400" : "text-amber-300"
+                  }`}
+                >
+                  {formatBRL(wholesaleRealCash)}
+                </div>
+                <p className="text-[11px] text-white/55 mt-1.5 leading-snug">
+                  Fatia do atacado no caixa • Fat. <strong className="text-white/85">{formatBRL(wholesaleKPIs?.revenuePixTotal || 0)}</strong> • Lucro:{" "}
+                  <strong className="text-emerald-300">{formatBRL(wholesaleKPIs?.netProfitTotal || 0)}</strong> ({wholesaleKPIs?.totalPiecesSold || 0} un).
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
 {/* ━━━ BLOCO 1: CICLO ATUAL (14 → 13) ━━━━━━━━━━━━━━ */}
@@ -3317,6 +3402,105 @@ export default function FinanceDashboard({
           </div>
         </div>
       </div>
+
+      {/* ━━━ BLOCO DEDICADO (EXCLUSIVO SMOKING PODS): 🎯 EFICIÊNCIA COMERCIAL — ATACADO (RESUMO PRÁTICO) ━━━ */}
+      {isSmokingPodsOfficial && (
+        <div className="bg-[#0e0e10] border border-amber-500/25 rounded-3xl p-4 sm:p-6 space-y-4 sm:space-y-5 shadow-xl hover:border-amber-500/40 transition-all">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 border-b border-white/10 pb-3.5 sm:pb-4">
+            <div>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Briefcase className="size-5 text-amber-400 shrink-0" />
+                <span>Eficiência Comercial — Atacado</span>
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  Resumo Prático
+                </span>
+              </h3>
+              <p className="text-xs text-white/50 mt-0.5">
+                Desempenho separado do atacado sob encomenda ({wholesaleKPIs?.totalOrdersCount || 0} encomendas • {wholesaleKPIs?.totalPiecesSold || 0} peças giradas).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate("/atacado")}
+              className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 px-3.5 py-1.5 rounded-xl border border-amber-500/30 transition-all cursor-pointer self-start sm:self-auto"
+            >
+              <span>Abrir Central de Atacado</span>
+              <ArrowUpRight className="size-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+            {/* Card 1: Ticket Médio Atacado */}
+            <div className="bg-black/40 border border-white/15 rounded-2xl p-4 sm:p-5 space-y-2 hover:border-amber-500/35 transition-all">
+              <span className="text-[10px] sm:text-[11px] text-white/70 uppercase font-bold tracking-wider flex items-center gap-1.5">
+                <ReceiptText className="size-3.5 sm:size-4 text-amber-400 shrink-0" />
+                <span className="truncate">Ticket Médio B2B</span>
+              </span>
+              <div className="text-xl sm:text-3xl font-extrabold text-white">
+                {formatBRL(wholesaleKPIs?.avgTicket || 0)}
+              </div>
+              <p className="text-[11px] sm:text-xs text-white/50">
+                Valor médio por encomenda
+              </p>
+              <div className="hidden sm:block pt-2 border-t border-white/10 text-[10px] text-white/40 font-medium">
+                Fat. ({formatBRL(wholesaleKPIs?.revenuePixTotal || 0)}) ÷ {wholesaleKPIs?.totalOrdersCount || 0} ped
+              </div>
+            </div>
+
+            {/* Card 2: Margem Média Líquida Atacado (%) */}
+            <div className="bg-black/40 border border-white/15 rounded-2xl p-4 sm:p-5 space-y-2 hover:border-emerald-500/35 transition-all">
+              <span className="text-[10px] sm:text-[11px] text-emerald-400 uppercase font-bold tracking-wider flex items-center gap-1.5">
+                <Percent className="size-3.5 sm:size-4 text-emerald-400 shrink-0" />
+                <span className="truncate">Margem Atacado</span>
+              </span>
+              <div className="text-xl sm:text-3xl font-extrabold text-emerald-400">
+                {(wholesaleKPIs?.marginPct || 0).toFixed(1)}%
+              </div>
+              <p className="text-[11px] sm:text-xs text-white/50">
+                Margem líquida real B2B
+              </p>
+              <div className="hidden sm:block pt-2 border-t border-white/10 text-[10px] text-emerald-400/70 font-medium">
+                Lucro ({formatBRL(wholesaleKPIs?.netProfitTotal || 0)}) ÷ Faturamento
+              </div>
+            </div>
+
+            {/* Card 3: Lucro por Pedido & Peça */}
+            <div className="bg-black/40 border border-white/15 rounded-2xl p-4 sm:p-5 space-y-2 hover:border-emerald-500/35 transition-all">
+              <span className="text-[10px] sm:text-[11px] text-emerald-400 uppercase font-bold tracking-wider flex items-center gap-1.5">
+                <TrendingUp className="size-3.5 sm:size-4 text-emerald-400 shrink-0" />
+                <span className="truncate">Lucro / Pedido</span>
+              </span>
+              <div className="text-xl sm:text-3xl font-extrabold text-emerald-300">
+                {formatBRL(wholesaleKPIs?.avgProfitPerOrder || 0)}
+              </div>
+              <p className="text-[11px] sm:text-xs text-white/50">
+                Média de <strong className="text-emerald-300">{formatBRL(wholesaleKPIs?.avgProfitPerPiece || 0)}</strong>/peça
+              </p>
+              <div className="hidden sm:block pt-2 border-t border-white/10 text-[10px] text-emerald-400/70 font-medium">
+                Frete líquido: {(wholesaleKPIs?.shippingNetResult || 0) >= 0 ? "+" : ""}
+                {formatBRL(wholesaleKPIs?.shippingNetResult || 0)}
+              </div>
+            </div>
+
+            {/* Card 4: Preço Médio por Peça & Volume */}
+            <div className="bg-black/40 border border-white/15 rounded-2xl p-4 sm:p-5 space-y-2 hover:border-amber-500/35 transition-all">
+              <span className="text-[10px] sm:text-[11px] text-white/70 uppercase font-bold tracking-wider flex items-center gap-1.5">
+                <Box className="size-3.5 sm:size-4 text-amber-400 shrink-0" />
+                <span className="truncate">Preço / Peça B2B</span>
+              </span>
+              <div className="text-xl sm:text-3xl font-extrabold text-white">
+                {formatBRL(wholesaleKPIs?.avgPricePerPiece || 0)}
+              </div>
+              <p className="text-[11px] sm:text-xs text-white/50">
+                Média de {(wholesaleKPIs?.avgPiecesPerOrder || 0).toFixed(1)} un/pedido
+              </p>
+              <div className="hidden sm:block pt-2 border-t border-white/10 text-[10px] text-white/40 font-medium">
+                {wholesaleKPIs?.totalPiecesSold || 0} peças • Caixa livre {formatBRL(wholesaleKPIs?.freeWholesaleCashBalance || 0)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
         </div>
       )}
 

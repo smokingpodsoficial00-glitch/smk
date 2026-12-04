@@ -10,6 +10,7 @@
     "test:investment": "tsx src/lib/investmentSimulatorTester.ts",
     "test:stock": "tsx src/lib/stockValidationTester.ts",
     "test:followups": "tsx --tsconfig tsconfig.app.json src/lib/followUpsScenariosTester.ts",
+    "test:wholesale": "tsx --tsconfig tsconfig.app.json src/lib/wholesaleTester.ts",
     "lint": "oxlint",
     "preview": "vite preview"
   },
