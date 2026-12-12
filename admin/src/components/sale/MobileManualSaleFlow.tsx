@@ -103,7 +103,14 @@ export function MobileManualSaleFlow({
     return initialProducts && initialProducts.length > 0 ? Boolean(isLoadingData) : true;
   });
   const [productsList, setProductsList] = useState<any[]>(initialProducts || []);
-  const [clientsList, setClientsList] = useState<any[]>(initialClients || []);
+  const [clientsList, setClientsList] = useState<any[]>(() => {
+    if (initialClients && initialClients.length > 0) return initialClients;
+    try {
+      const cached = localStorage.getItem(`smk_mobile_clients_cache_${companyId}`);
+      if (cached) return JSON.parse(cached);
+    } catch {}
+    return [];
+  });
 
   // Sincronizar dados quando o pai terminar ou atualizar o carregamento
   useEffect(() => {
@@ -238,6 +245,9 @@ export function MobileManualSaleFlow({
             return !p.startsWith("__SYSTEM_") && !n.includes("system") && !n.includes("config");
           });
           setClientsList(validClients);
+          try {
+            localStorage.setItem(`smk_mobile_clients_cache_${companyId}`, JSON.stringify(validClients));
+          } catch {}
         }
       } catch (err) {
         console.error("Erro ao carregar dados para MobileManualSaleFlow:", err);
@@ -1243,7 +1253,8 @@ export function MobileManualSaleFlow({
 
                   <div className="grid grid-cols-1 gap-2 max-h-[32vh] overflow-y-auto pr-1 custom-scrollbar">
                     {filteredFlavors.map((flavor) => {
-                      const isSelected = selectedFlavorId === flavor.id;
+                      const inCartItem = items.find((i) => i.productId === flavor.id);
+                      const isSelected = Boolean(inCartItem);
                       const stockNum = Number(flavor.stock) || 0;
                       const isOutOfStock = stockNum <= 0;
 
@@ -1252,7 +1263,27 @@ export function MobileManualSaleFlow({
                           key={flavor.id}
                           onClick={() => {
                             if (isOutOfStock) return;
-                            setSelectedFlavorId(flavor.id);
+                            if (inCartItem) {
+                              setItems((prev) => prev.filter((i) => i.productId !== flavor.id));
+                              if (selectedFlavorId === flavor.id) setSelectedFlavorId("");
+                            } else {
+                              const newPrice = Number(flavor.price) || 0;
+                              setItems((prev) => [
+                                ...prev,
+                                {
+                                  productId: flavor.id,
+                                  brand: flavor.brand || "",
+                                  modelName: flavor.name || "",
+                                  flavor: flavor.flavor || "Sabor Único",
+                                  quantity: 1,
+                                  price: newPrice,
+                                  costPrice: Number(flavor.cost_price) || 0,
+                                  maxStock: stockNum,
+                                  image_url: flavor.image_url,
+                                },
+                              ]);
+                              setSelectedFlavorId(flavor.id);
+                            }
                           }}
                           className={`p-3 rounded-xl border flex items-center justify-between transition-all ${
                             isOutOfStock
@@ -1295,69 +1326,6 @@ export function MobileManualSaleFlow({
                   </div>
                 </div>
 
-                {/* Painel de Quantidade & Preço após selecionar o sabor */}
-                {currentSelectedFlavorProd && (
-                  <div className="pt-3 border-t border-white/10 space-y-3 animate-in fade-in">
-                    <div className="grid grid-cols-2 gap-3 items-end">
-                      {/* Stepper de Quantidade (44px min touch) */}
-                      <div>
-                        <label className="block text-[11px] font-bold text-zinc-300 mb-1">
-                          Quantidade
-                        </label>
-                        <div className="flex items-center bg-[#1c1c20] border border-white/10 rounded-xl overflow-hidden h-11">
-                          <button
-                            type="button"
-                            onClick={() => setItemQuantity((prev) => Math.max(1, prev - 1))}
-                            disabled={itemQuantity <= 1}
-                            className="size-11 flex items-center justify-center text-white hover:bg-white/5 active:scale-95 disabled:opacity-30 disabled:pointer-events-none"
-                            aria-label="Diminuir quantidade"
-                          >
-                            <Minus className="size-4" />
-                          </button>
-                          <span className="flex-1 text-center font-extrabold text-sm text-white">
-                            {itemQuantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const max = Number(currentSelectedFlavorProd.stock) || 999;
-                              setItemQuantity((prev) => (prev < max ? prev + 1 : prev));
-                            }}
-                            disabled={itemQuantity >= (Number(currentSelectedFlavorProd.stock) || 1)}
-                            className="size-11 flex items-center justify-center text-white hover:bg-white/5 active:scale-95 disabled:opacity-30 disabled:pointer-events-none"
-                            aria-label="Aumentar quantidade"
-                          >
-                            <Plus className="size-4" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Preço Unitário Editável */}
-                      <div>
-                        <label className="block text-[11px] font-bold text-zinc-300 mb-1">
-                          Preço Un. (R$)
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={customPrice}
-                          onChange={(e) => setCustomPrice(e.target.value)}
-                          placeholder="0,00"
-                          className="w-full bg-[#1c1c20] border border-white/10 rounded-xl px-3 h-11 text-base font-bold text-white focus:outline-none focus:border-emerald-500/50"
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleAddItemToCart}
-                      className="w-full h-12 bg-white/10 hover:bg-white/15 border border-white/20 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-2 active:scale-98 transition-all"
-                    >
-                      <Plus className="size-4 text-emerald-400" />
-                      <span>Adicionar ao Pedido</span>
-                    </button>
-                  </div>
-                )}
               </div>
             )}
 
