@@ -8,7 +8,7 @@ import {
 import { supabase } from"@/lib/supabase";
 import { useAuth } from"../contexts/AuthContext";
 import { legacyFetch, setActiveBackendCompany } from "@/lib/backend";
-import { ManualSaleModal } from"./ManualSaleModal";
+import { ManualSaleModal, invalidateSaleCatalogCache } from"./ManualSaleModal";
 import { MobilePushSetupModal } from"./MobilePushSetupModal";
 import { MobileOrdersLogisticsView } from "./orders/MobileOrdersLogisticsView";
 import { deleteOrderWithStockRestoration } from"@/lib/orders";
@@ -272,6 +272,39 @@ export default function KanbanBoard() {
     }
   };
 
+  const handleDeleteFiadoOrder = async (order: AdminOrder) => {
+    const itemsListText = order.items.map(i => `${i.quantity}x ${i.flavor} (${i.model})`).join(', ');
+    const amountDisplay = formatBRL(order.fiadoAmountOwed || order.totalAmount);
+    if (
+      !confirm(
+        `Deseja realmente EXCLUIR o fiado #${order.id} (${order.clientName})?\n\n` +
+        `• Valor (${amountDisplay}) será removido e não contará no Caixa Real nem nos Fiados a Receber.\n` +
+        `• Os produtos (${itemsListText}) voltarão automaticamente para o estoque de origem.`
+      )
+    ) {
+      return;
+    }
+
+    setProcessingFiadoId(order.realId);
+    const res = await deleteOrderWithStockRestoration(order.realId, {
+      restoreStock: true,
+      companyId: company?.id,
+    });
+    setProcessingFiadoId(null);
+
+    if (res.success) {
+      setOrders(prev => prev.filter(o => o.realId !== order.realId));
+      saveCompletedIds(getCompletedIds().filter(id => id !== order.realId));
+      invalidateFinanceCache(company?.id);
+      invalidateLiveClientsCache(company?.id);
+      invalidateSalesHistoryCache(company?.id);
+      invalidateSaleCatalogCache(company?.id);
+      await fetchOrders();
+    } else {
+      alert("Erro ao excluir fiado e devolver ao estoque: " + (res.error || "Erro desconhecido"));
+    }
+  };
+
  const handleStartEditFiado = (order: AdminOrder) => {
    setEditingFiadoId(order.realId);
    setEditFiadoDueDate(order.fiadoDueDate || getTodaySaoPauloIso());
@@ -398,6 +431,7 @@ export default function KanbanBoard() {
  invalidateFinanceCache(company?.id);
  invalidateLiveClientsCache(company?.id);
  invalidateSalesHistoryCache(company?.id);
+ invalidateSaleCatalogCache(company?.id);
 
  // Disparar Webhook caso despache para Rota com validação e segurança reforçada
  if (isForwardFromPreparing && !isNationalOrder && shouldNotify) {
@@ -435,6 +469,7 @@ export default function KanbanBoard() {
  invalidateFinanceCache(company?.id);
  invalidateLiveClientsCache(company?.id);
  invalidateSalesHistoryCache(company?.id);
+ invalidateSaleCatalogCache(company?.id);
  } else {
  alert("Erro ao excluir do banco de dados:" + (res.error || 'Erro desconhecido'));
  }
@@ -1220,16 +1255,16 @@ export default function KanbanBoard() {
  <div className="text-lg font-bold text-amber-400 mt-0.5">
  {formatBRL(amountOwed)}
  </div>
- {order.fiadoUpfrontPaid && order.fiadoUpfrontPaid > 0 && (
+ {(order.fiadoUpfrontPaid ?? 0) > 0 && (
  <span className="text-[10px] text-emerald-400 block font-medium">
- (Entrada: {formatBRL(order.fiadoUpfrontPaid)} paga)
+ (Entrada: {formatBRL(order.fiadoUpfrontPaid || 0)} paga)
  </span>
  )}
  </div>
  </div>
 
- {/* Coluna 3: Botão de Confirmar Pagamento */}
- <div className="flex flex-col gap-2 shrink-0 min-w-[200px]">
+ {/* Coluna 3: Botão de Confirmar Pagamento e Excluir Fiado */}
+ <div className="flex flex-col gap-2 shrink-0 min-w-[205px]">
  {isPending ? (
  <>
  <div className="flex items-center gap-1 bg-[#0f0f0f] p-1 rounded-xl border border-white/10">
@@ -1254,7 +1289,17 @@ export default function KanbanBoard() {
  className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
  >
  <CheckCircle2 className="size-4" />
- <span>{isProcessing ? 'Confirmando...' : 'Confirmar que foi Pago'}</span>
+ <span>{isProcessing ? 'Processando...' : 'Confirmar que foi Pago'}</span>
+ </button>
+ <button
+ type="button"
+ disabled={isProcessing}
+ onClick={() => handleDeleteFiadoOrder(order)}
+ className="w-full py-1.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/20 hover:border-rose-500/40 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+ title="Excluir este fiado, desconsiderar do financeiro e devolver os produtos ao estoque"
+ >
+ <Trash2 className="size-3.5" />
+ <span>Excluir Fiado (Voltar Estoque)</span>
  </button>
  </>
  ) : (
@@ -1263,14 +1308,27 @@ export default function KanbanBoard() {
  <CheckCircle2 className="size-4 text-emerald-400" />
  <span>Registrado no Caixa</span>
  </div>
+ <div className="flex items-center justify-between w-full gap-2 px-1">
  <button
+ type="button"
  disabled={isProcessing}
  onClick={() => handleReopenFiadoPayment(order)}
- className="text-[11px] text-muted-foreground hover:text-white flex items-center gap-1 cursor-pointer px-2 py-1"
+ className="text-[11px] text-muted-foreground hover:text-white flex items-center gap-1 cursor-pointer px-2 py-1 disabled:opacity-50"
  >
  <RotateCcw className="size-3" />
  <span>Desfazer</span>
  </button>
+ <button
+ type="button"
+ disabled={isProcessing}
+ onClick={() => handleDeleteFiadoOrder(order)}
+ className="text-[11px] text-rose-400/80 hover:text-rose-300 flex items-center gap-1 cursor-pointer px-2 py-1 disabled:opacity-50"
+ title="Excluir fiado e devolver produtos ao estoque"
+ >
+ <Trash2 className="size-3" />
+ <span>Excluir</span>
+ </button>
+ </div>
  </div>
  )}
  </div>

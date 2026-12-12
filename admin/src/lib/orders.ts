@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { invalidateLiveClientsCache } from './crm';
 import { invalidateSalesHistoryCache } from './salesHistory';
 import { invalidateFinanceCache } from './financeCache';
+import { broadcastLiveCatalogSync } from './categories';
 
 export interface DeleteOrderResult {
   success: boolean;
@@ -292,6 +293,12 @@ export async function deleteOrderWithStockRestoration(
     invalidateLiveClientsCache(targetTenant);
     invalidateSalesHistoryCache(targetTenant);
     invalidateFinanceCache(targetTenant);
+    if (shouldRestoreStock && restoredCount > 0 && targetTenant) {
+      broadcastLiveCatalogSync({
+        type: 'STOCK_UPDATED',
+        company_id: targetTenant,
+      }).catch(() => {});
+    }
 
     return {
       success: true,

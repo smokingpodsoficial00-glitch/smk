@@ -606,6 +606,19 @@ export function MobileOrdersLogisticsView({
                             <span>Desfazer</span>
                           </button>
                         )}
+                        <button
+                          type="button"
+                          disabled={processingFiadoId === order.realId}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteOrder(order.realId);
+                          }}
+                          className="size-10 shrink-0 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-400 flex items-center justify-center active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                          title="Excluir fiado e devolver ao estoque"
+                          aria-label="Excluir fiado e devolver ao estoque"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
                       </div>
                     </div>
                   )}
