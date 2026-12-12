@@ -160,7 +160,7 @@ export function MobileOrdersLogisticsView({
       FIADOS: 0,
     };
     orders.forEach((o) => {
-      if (o.isFiado) {
+      if (o.isFiado && o.fiadoStatus !== "PAGO") {
         res.FIADOS++;
       }
       if (!o.isFiado || o.fiadoStatus !== "PENDENTE") {
@@ -176,7 +176,7 @@ export function MobileOrdersLogisticsView({
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
       if (activeTab === "FIADOS") {
-        return Boolean(o.isFiado);
+        return Boolean(o.isFiado && o.fiadoStatus !== "PAGO");
       }
       if (o.isFiado && o.fiadoStatus === "PENDENTE") return false;
       return o.status === activeTab;
