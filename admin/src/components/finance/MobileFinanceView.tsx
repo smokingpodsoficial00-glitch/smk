@@ -56,7 +56,7 @@ import {
 import {
   type StockRepurchase,
   createStockRepurchase,
-  deleteStockRepurchase,
+  deleteStockRepurchaseWithStockRollback,
 } from "@/lib/stockRepurchases";
 import { createPartnerTransaction } from "@/lib/partners";
 
@@ -296,6 +296,7 @@ function MobileFinanceViewComponent({
   // Estados de Bottom Sheets
   const [isRepurchaseSheetOpen, setIsRepurchaseSheetOpen] = useState(false);
   const [repurchaseToDelete, setRepurchaseToDelete] = useState<StockRepurchase | null>(null);
+  const [revertStockOnDelete, setRevertStockOnDelete] = useState(true);
   const [isGoalsSheetOpen, setIsGoalsSheetOpen] = useState(false);
   const [isExpenseSheetOpen, setIsExpenseSheetOpen] = useState(false);
 
@@ -485,9 +486,14 @@ function MobileFinanceViewComponent({
     if (!repurchaseToDelete || isSavingRepurchase) return;
     try {
       setIsSavingRepurchase(true);
-      const res = await deleteStockRepurchase(repurchaseToDelete.id, company?.id);
-      if (res.error) {
-        alert("Erro ao excluir: " + res.error.message);
+      const hasItems = Boolean(repurchaseToDelete.meta?.items && repurchaseToDelete.meta.items.length > 0);
+      const res = await deleteStockRepurchaseWithStockRollback({
+        repurchase: repurchaseToDelete,
+        revertStock: hasItems && revertStockOnDelete,
+        companyId: company?.id,
+      });
+      if (!res.success || res.error) {
+        alert("Erro ao excluir: " + (res.error?.message || "Erro desconhecido"));
         return;
       }
       setRepurchaseToDelete(null);
@@ -1289,9 +1295,12 @@ function MobileFinanceViewComponent({
 
                         <button
                           type="button"
-                          onClick={() => setRepurchaseToDelete(rep)}
+                          onClick={() => {
+                            setRevertStockOnDelete(true);
+                            setRepurchaseToDelete(rep);
+                          }}
                           className="size-9 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/25 flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer min-h-[44px]"
-                          title="Excluir Recompra"
+                          title="Desfazer / Excluir Recompra"
                         >
                           <Trash2 className="size-4" />
                         </button>
@@ -2142,50 +2151,89 @@ function MobileFinanceViewComponent({
         </div>
       )}
 
-      {/* ━━━ BOTTOM SHEET: CONFIRMAR EXCLUSÃO DE RECOMPRA ━━━ */}
-      {repurchaseToDelete && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[#101014] border-t border-white/20 rounded-t-3xl p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2 text-red-400">
-                <AlertCircle className="size-5" />
-                <h3 className="text-base font-bold text-white">Excluir Recompra?</h3>
+      {/* ━━━ BOTTOM SHEET: CONFIRMAR EXCLUSÃO / DESFAZER RECOMPRA ━━━ */}
+      {repurchaseToDelete && (() => {
+        const metaItems = repurchaseToDelete.meta?.items || [];
+        const totalMetaUnits = metaItems.reduce((acc, it) => acc + (Number(it.qty) || 0), 0);
+        return (
+          <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-[#101014] border-t border-white/20 rounded-t-3xl p-5 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2 text-red-400">
+                  <AlertCircle className="size-5" />
+                  <h3 className="text-base font-bold text-white">Desfazer Recompra?</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRepurchaseToDelete(null)}
+                  className="size-9 rounded-xl bg-white/5 text-white/60 flex items-center justify-center cursor-pointer min-h-[44px]"
+                >
+                  <X className="size-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setRepurchaseToDelete(null)}
-                className="size-9 rounded-xl bg-white/5 text-white/60 flex items-center justify-center cursor-pointer min-h-[44px]"
-              >
-                <X className="size-5" />
-              </button>
-            </div>
 
-            <p className="text-xs text-white/70 leading-relaxed">
-              Tem certeza de que deseja remover esta reposição de{" "}
-              <strong className="text-white font-extrabold">{formatBRL(repurchaseToDelete.total_repurchase_amount)}</strong>{" "}
-              do dia {repurchaseToDelete.purchase_date}? Essa ação reverterá o impacto no Caixa Real.
-            </p>
+              <p className="text-xs text-white/70 leading-relaxed">
+                Tem certeza de que deseja desfazer esta reposição de{" "}
+                <strong className="text-white font-extrabold">{formatBRL(repurchaseToDelete.total_repurchase_amount)}</strong>{" "}
+                do dia {repurchaseToDelete.purchase_date}? Essa ação recalculará o Caixa Real.
+              </p>
 
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setRepurchaseToDelete(null)}
-                className="bg-white/10 hover:bg-white/15 text-white font-bold text-xs py-3 rounded-xl border border-white/15 min-h-[44px]"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isSavingRepurchase}
-                onClick={handleConfirmDeleteRepurchase}
-                className="bg-red-500 hover:bg-red-600 text-white font-extrabold text-xs py-3 rounded-xl shadow-lg active:scale-95 min-h-[44px] disabled:opacity-50"
-              >
-                {isSavingRepurchase ? "Excluindo..." : "Excluir"}
-              </button>
+              {metaItems.length > 0 && (
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 cursor-pointer text-xs">
+                    <input
+                      type="checkbox"
+                      checked={revertStockOnDelete}
+                      onChange={(e) => setRevertStockOnDelete(e.target.checked)}
+                      className="mt-0.5 accent-amber-400 shrink-0"
+                    />
+                    <div>
+                      <div className="font-bold text-amber-300">
+                        Retirar os {totalMetaUnits} produtos do estoque
+                      </div>
+                      <p className="text-[11px] text-white/60">
+                        Estorna as quantidades adicionadas e restaura o custo anterior.
+                      </p>
+                    </div>
+                  </label>
+
+                  <div className="max-h-32 overflow-y-auto bg-black/50 border border-white/10 rounded-xl p-2.5 space-y-1 text-[11px]">
+                    {metaItems.map((it, idx) => (
+                      <div key={idx} className="flex justify-between gap-2 text-white/80">
+                        <span className="truncate">
+                          <strong className="text-rose-400 font-mono">-{it.qty}x</strong> {it.brand} {it.model} ({it.flavor})
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setRepurchaseToDelete(null)}
+                  className="bg-white/10 hover:bg-white/15 text-white font-bold text-xs py-3 rounded-xl border border-white/15 min-h-[44px]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingRepurchase}
+                  onClick={handleConfirmDeleteRepurchase}
+                  className="bg-red-500 hover:bg-red-600 text-white font-extrabold text-xs py-3 rounded-xl shadow-lg active:scale-95 min-h-[44px] disabled:opacity-50"
+                >
+                  {isSavingRepurchase
+                    ? "Desfazendo..."
+                    : metaItems.length > 0 && revertStockOnDelete
+                    ? "Desfazer e Estornar"
+                    : "Excluir"}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ━━━ BOTTOM SHEET: AJUSTE DE METAS ━━━ */}
       {isGoalsSheetOpen && (

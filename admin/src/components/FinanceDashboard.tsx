@@ -87,7 +87,7 @@ import {
 import {
   fetchStockRepurchases,
   createStockRepurchase,
-  deleteStockRepurchase,
+  deleteStockRepurchaseWithStockRollback,
   enrichStockRepurchasesList,
   type StockRepurchase,
 } from "../lib/stockRepurchases";
@@ -1315,6 +1315,8 @@ export default function FinanceDashboard({
   const [selectedRepurchaseForComparison, setSelectedRepurchaseForComparison] = useState<string | null>(null);
   const [isRegisterStockModalOpen, setIsRegisterStockModalOpen] = useState(false);
   const [repurchaseToDelete, setRepurchaseToDelete] = useState<StockRepurchase | null>(null);
+  const [revertStockOnDelete, setRevertStockOnDelete] = useState(true);
+  const [isDeletingRepurchase, setIsDeletingRepurchase] = useState(false);
 
   const enrichedRepurchases = useMemo(
     () => enrichStockRepurchasesList(repurchases, financeProductsList),
@@ -2639,18 +2641,27 @@ export default function FinanceDashboard({
   };
 
   const handleConfirmDeleteRepurchase = async () => {
-    if (!repurchaseToDelete || !company?.id) return;
+    if (!repurchaseToDelete || !company?.id || isDeletingRepurchase) return;
     try {
+      setIsDeletingRepurchase(true);
       const targetCompanyId = company.id;
-      const res = await deleteStockRepurchase(repurchaseToDelete.id, targetCompanyId);
-      if (res.error) {
-        alert("Erro ao excluir: " + res.error.message);
+      const hasItems = Boolean(repurchaseToDelete.meta?.items && repurchaseToDelete.meta.items.length > 0);
+      const res = await deleteStockRepurchaseWithStockRollback({
+        repurchase: repurchaseToDelete,
+        revertStock: hasItems && revertStockOnDelete,
+        companyId: targetCompanyId,
+      });
+      if (!res.success || res.error) {
+        alert("Erro ao excluir recompra: " + (res.error?.message || "Erro desconhecido"));
         return;
       }
-      await loadRepurchasesData(targetCompanyId);
+      invalidateFinanceCache(targetCompanyId);
       setRepurchaseToDelete(null);
+      await Promise.all([loadRepurchasesData(targetCompanyId), fetchFinanceData(false)]);
     } catch (err: any) {
       alert("Erro ao excluir: " + (err.message || "Erro inesperado"));
+    } finally {
+      setIsDeletingRepurchase(false);
     }
   };
 
@@ -4108,8 +4119,11 @@ export default function FinanceDashboard({
                               <span>Comparar</span>
                             </button>
                             <button
-                              onClick={() => setRepurchaseToDelete(rep)}
-                              title="Excluir Recompra"
+                              onClick={() => {
+                                setRevertStockOnDelete(true);
+                                setRepurchaseToDelete(rep);
+                              }}
+                              title="Desfazer / Excluir Recompra"
                               className="size-8 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer"
                             >
                               <Trash2 className="size-4" />
@@ -6365,58 +6379,107 @@ export default function FinanceDashboard({
         </div>
       )}
 
-      {/* ━━━ MODAL: CONFIRMAR EXCLUSÃO DE RECOMPRA ━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      {repurchaseToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[#0e0e10] border border-red-500/30 rounded-3xl w-full max-w-sm p-6 space-y-4 shadow-2xl relative overflow-hidden">
-            <div className="flex items-center gap-3">
-              <div className="size-10 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400">
-                <Trash2 className="size-5" />
+      {/* ━━━ MODAL: CONFIRMAR EXCLUSÃO / DESFAZER RECOMPRA ━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      {repurchaseToDelete && (() => {
+        const metaItems = repurchaseToDelete.meta?.items || [];
+        const totalMetaUnits = metaItems.reduce((acc, it) => acc + (Number(it.qty) || 0), 0);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-[#0e0e10] border border-red-500/30 rounded-3xl w-full max-w-md p-6 space-y-4 shadow-2xl relative overflow-hidden">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0">
+                  <Trash2 className="size-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Desfazer / Excluir Recompra?</h3>
+                  <p className="text-xs text-white/50">Recalcula o Caixa Real e estorna os produtos do estoque</p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-bold text-white">Excluir Recompra?</h3>
-                <p className="text-xs text-white/50">Esta ação irá recalcular o Caixa Real</p>
-              </div>
-            </div>
 
-            <div className="bg-black/40 border border-white/10 rounded-xl p-3 text-xs space-y-1">
-              <div className="flex justify-between">
-                <span className="text-white/60">Data:</span>
-                <span className="text-white font-bold">
-                  {new Date(repurchaseToDelete.purchase_date + "T00:00:00").toLocaleDateString("pt-BR")}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-white/60">Estoque:</span>
-                <span className="text-white font-bold">{formatBRL(repurchaseToDelete.stock_purchase_amount)}</span>
-              </div>
-              {repurchaseToDelete.freight_amount > 0 && (
+              <div className="bg-black/40 border border-white/10 rounded-xl p-3.5 text-xs space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="text-white/60">Frete:</span>
-                  <span className="text-white/80 font-bold">{formatBRL(repurchaseToDelete.freight_amount)}</span>
+                  <span className="text-white/60">Data:</span>
+                  <span className="text-white font-bold">
+                    {new Date(repurchaseToDelete.purchase_date + "T00:00:00").toLocaleDateString("pt-BR")}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-white/60">Estoque (Produtos):</span>
+                  <span className="text-white font-bold">{formatBRL(repurchaseToDelete.stock_purchase_amount)}</span>
+                </div>
+                {repurchaseToDelete.freight_amount > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-white/60">Frete:</span>
+                    <span className="text-white/80 font-bold">{formatBRL(repurchaseToDelete.freight_amount)}</span>
+                  </div>
+                )}
+              </div>
+
+              {metaItems.length > 0 && (
+                <div className="space-y-2.5">
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 cursor-pointer text-xs">
+                    <input
+                      type="checkbox"
+                      checked={revertStockOnDelete}
+                      onChange={(e) => setRevertStockOnDelete(e.target.checked)}
+                      className="mt-0.5 accent-amber-400 shrink-0"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-amber-300">
+                        Retirar também os {totalMetaUnits} produtos do estoque
+                      </div>
+                      <p className="text-[11px] text-white/60 leading-snug">
+                        Subtrai exatamente as quantidades adicionadas por esta recompra e restaura o custo anterior.
+                      </p>
+                    </div>
+                  </label>
+
+                  <div className="max-h-36 overflow-y-auto custom-scrollbar bg-black/50 border border-white/10 rounded-xl p-2.5 space-y-1 text-[11px]">
+                    {metaItems.map((it, idx) => (
+                      <div key={idx} className="flex items-center justify-between gap-2 text-white/80">
+                        <span className="truncate">
+                          <strong className="text-rose-400 font-mono">-{it.qty}x</strong> {it.brand} {it.model} ({it.flavor})
+                        </span>
+                        <span className="font-mono text-white/45 shrink-0">{formatBRL(it.unitCost)}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
-            </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setRepurchaseToDelete(null)}
-                className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-white/70 transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteRepurchase}
-                className="px-4 py-2.5 rounded-xl bg-red-500 hover:bg-red-400 text-white text-xs font-bold shadow-lg shadow-red-500/20 transition-all active:scale-95 cursor-pointer"
-              >
-                Excluir Definitivamente
-              </button>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={isDeletingRepurchase}
+                  onClick={() => setRepurchaseToDelete(null)}
+                  className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-white/70 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingRepurchase}
+                  onClick={handleConfirmDeleteRepurchase}
+                  className="px-4 py-2.5 rounded-xl bg-red-500 hover:bg-red-400 text-white text-xs font-bold shadow-lg shadow-red-500/20 transition-all active:scale-95 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isDeletingRepurchase ? (
+                    <>
+                      <Loader2 className="size-3.5 animate-spin" />
+                      <span>Desfazendo...</span>
+                    </>
+                  ) : (
+                    <span>
+                      {metaItems.length > 0 && revertStockOnDelete
+                        ? "Desfazer e Estornar Estoque"
+                        : "Excluir Definitivamente"}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal Especializado de Inteligência em Vendas Nacionais */}
       <NationalSalesModal

@@ -1,4 +1,7 @@
 import { supabase } from "@/lib/supabase";
+import { invalidateFinanceCache } from "./financeCache";
+import { broadcastLiveCatalogSync } from "./categories";
+import { updateProductCost } from "./productCosts";
 
 export interface RepurchaseItemMeta {
   brand: string;
@@ -525,6 +528,239 @@ export async function deleteStockRepurchase(
   }
 
   return { success: true, error: null };
+}
+
+/**
+ * Desfaz uma recompra de estoque por completo:
+ * 1. Se `revertStock` for true e a recompra possuir `meta.items`, subtrai as exatas quantidades
+ *    lançadas em `smoking_products` (com piso seguro em 0) e restaura o custo anterior se registrado.
+ * 2. Exclui o registro em `smoking_stock_repurchases` (recalculando o Caixa Real).
+ * 3. Em caso de falha na exclusão, executa rollback do estoque automaticamente.
+ * 4. Invalida o cache financeiro e dispara sync em tempo real para o catálogo digital.
+ */
+export async function deleteStockRepurchaseWithStockRollback(params: {
+  repurchase: StockRepurchase;
+  revertStock?: boolean;
+  companyId?: string;
+}): Promise<{
+  success: boolean;
+  revertedUnits: number;
+  revertedProductsCount: number;
+  unmatchedItems: string[];
+  error: Error | null;
+}> {
+  const { repurchase, revertStock = true } = params;
+  const targetCompanyId = params.companyId || repurchase.company_id || DEFAULT_COMPANY_ID;
+  const rawItems = Array.isArray(repurchase.meta?.items) ? repurchase.meta!.items : [];
+
+  const appliedRollbacks: Array<{
+    id: string;
+    prevStock: number;
+    prevCost: number | null;
+  }> = [];
+  const unmatchedItems: string[] = [];
+  let revertedUnits = 0;
+
+  try {
+    if (revertStock && rawItems.length > 0) {
+      // Consolidar itens idênticos (marca + modelo + sabor)
+      const consolidated = new Map<
+        string,
+        { brand: string; model: string; flavor: string; qty: number; previousCost: number | null }
+      >();
+
+      for (const it of rawItems) {
+        const brand = String(it.brand || "").trim();
+        const model = String(it.model || "").trim();
+        const flavor = String(it.flavor || "").trim();
+        const qty = Math.max(0, Math.floor(Number(it.qty) || 0));
+        if (!model || !flavor || qty <= 0) continue;
+
+        const key = `${brand.toLowerCase()}__${model.toLowerCase()}__${flavor.toLowerCase()}`;
+        const prev = consolidated.get(key);
+        if (prev) {
+          prev.qty += qty;
+        } else {
+          consolidated.set(key, {
+            brand,
+            model,
+            flavor,
+            qty,
+            previousCost:
+              it.previousCost !== undefined && it.previousCost !== null && Number(it.previousCost) > 0
+                ? Number(it.previousCost)
+                : null,
+          });
+        }
+      }
+
+      if (consolidated.size > 0) {
+        const { data: companyProducts, error: prodFetchErr } = await supabase
+          .from("smoking_products")
+          .select("id, brand, name, flavor, stock, cost_price")
+          .eq("company_id", targetCompanyId);
+
+        if (prodFetchErr) {
+          return {
+            success: false,
+            revertedUnits: 0,
+            revertedProductsCount: 0,
+            unmatchedItems: [],
+            error: new Error(`Erro ao consultar estoque para estorno: ${prodFetchErr.message}`),
+          };
+        }
+
+        const prods = companyProducts || [];
+        const modelCostRestorations = new Map<string, { previousCost: number; ids: string[] }>();
+
+        for (const item of consolidated.values()) {
+          const bNorm = item.brand.toLowerCase();
+          const mNorm = item.model.toLowerCase();
+          const fNorm = item.flavor.toLowerCase();
+
+          const match = prods.find((p: any) => {
+            const pb = String(p.brand || "").trim().toLowerCase();
+            const pn = String(p.name || "").trim().toLowerCase();
+            const pf = String(p.flavor || "").trim().toLowerCase();
+            const brandOk = !bNorm || pb === bNorm;
+            return brandOk && pn === mNorm && pf === fNorm;
+          });
+
+          if (!match) {
+            unmatchedItems.push(`${item.qty}x ${item.brand} ${item.model} (${item.flavor})`);
+            continue;
+          }
+
+          const currentStock = Math.max(0, Number(match.stock) || 0);
+          const nextStock = Math.max(0, currentStock - item.qty);
+          const prevCost = match.cost_price !== undefined && match.cost_price !== null ? Number(match.cost_price) : null;
+
+          const updatePayload: Record<string, any> = { stock: nextStock };
+          if (item.previousCost && item.previousCost > 0) {
+            updatePayload.cost_price = item.previousCost;
+          }
+
+          const { error: updErr } = await supabase
+            .from("smoking_products")
+            .update(updatePayload)
+            .eq("id", match.id)
+            .eq("company_id", targetCompanyId);
+
+          if (updErr) {
+            // Rollback de qualquer item já alterado nesta operação
+            for (const rb of appliedRollbacks) {
+              try {
+                await supabase
+                  .from("smoking_products")
+                  .update({
+                    stock: rb.prevStock,
+                    ...(rb.prevCost !== null ? { cost_price: rb.prevCost } : {}),
+                  })
+                  .eq("id", rb.id)
+                  .eq("company_id", targetCompanyId);
+              } catch {}
+            }
+            return {
+              success: false,
+              revertedUnits: 0,
+              revertedProductsCount: 0,
+              unmatchedItems,
+              error: new Error(`Falha ao estornar "${item.model} (${item.flavor})" do estoque: ${updErr.message}`),
+            };
+          }
+
+          appliedRollbacks.push({
+            id: match.id,
+            prevStock: currentStock,
+            prevCost,
+          });
+          revertedUnits += Math.min(currentStock, item.qty);
+
+          if (item.previousCost && item.previousCost > 0) {
+            const mk = `${bNorm}__${mNorm}`;
+            if (!modelCostRestorations.has(mk)) {
+              const siblingIds = prods
+                .filter(
+                  (p: any) =>
+                    String(p.brand || "").trim().toLowerCase() === bNorm &&
+                    String(p.name || "").trim().toLowerCase() === mNorm
+                )
+                .map((p: any) => p.id);
+              modelCostRestorations.set(mk, { previousCost: item.previousCost, ids: siblingIds });
+            }
+          }
+        }
+
+        // Restaurar custo anterior do modelo nas variantes se aplicável
+        for (const [modelKey, info] of modelCostRestorations.entries()) {
+          try {
+            if (info.ids.length > 0) {
+              await supabase
+                .from("smoking_products")
+                .update({ cost_price: info.previousCost })
+                .in("id", info.ids)
+                .eq("company_id", targetCompanyId);
+            }
+            await updateProductCost({
+              modelKey,
+              productIds: info.ids,
+              costPrice: info.previousCost,
+              companyId: targetCompanyId,
+            });
+          } catch {}
+        }
+      }
+    }
+
+    // Excluir o registro da recompra (recalcula Caixa Real)
+    const delRes = await deleteStockRepurchase(repurchase.id, targetCompanyId);
+    if (!delRes.success || delRes.error) {
+      // Rollback do estoque se a exclusão da recompra falhar
+      for (const rb of appliedRollbacks) {
+        try {
+          await supabase
+            .from("smoking_products")
+            .update({
+              stock: rb.prevStock,
+              ...(rb.prevCost !== null ? { cost_price: rb.prevCost } : {}),
+            })
+            .eq("id", rb.id)
+            .eq("company_id", targetCompanyId);
+        } catch {}
+      }
+      return {
+        success: false,
+        revertedUnits: 0,
+        revertedProductsCount: 0,
+        unmatchedItems,
+        error: delRes.error || new Error("Erro ao excluir registro da recompra."),
+      };
+    }
+
+    invalidateFinanceCache(targetCompanyId);
+    if (revertedUnits > 0) {
+      broadcastLiveCatalogSync({
+        type: "STOCK_UPDATED",
+        company_id: targetCompanyId,
+      }).catch(() => {});
+    }
+
+    return {
+      success: true,
+      revertedUnits,
+      revertedProductsCount: appliedRollbacks.length,
+      unmatchedItems,
+      error: null,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      revertedUnits: 0,
+      revertedProductsCount: 0,
+      unmatchedItems,
+      error: new Error(err?.message || "Erro inesperado ao desfazer recompra."),
+    };
+  }
 }
 
 /**
