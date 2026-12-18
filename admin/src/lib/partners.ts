@@ -948,6 +948,7 @@ export function calculatePartnersFinancials(params: {
   totalFiadosPending?: number;
   payrollConfig?: PayrollConfig;
   companyId?: string;
+  wholesaleRealCash?: number;
 }): CompanyFinancialOverview {
   const {
     partners = [],
@@ -959,7 +960,8 @@ export function calculatePartnersFinancials(params: {
     repurchases = [],
     totalFiadosPending = 0,
     payrollConfig,
-    companyId = DEFAULT_COMPANY_ID
+    companyId = DEFAULT_COMPANY_ID,
+    wholesaleRealCash = 0,
   } = params;
 
   const activePayrollConfig = payrollConfig || buildDefaultPayrollConfig(partners);
@@ -973,7 +975,8 @@ export function calculatePartnersFinancials(params: {
     partners,
     partnerTransactions: transactions,
     payrollConfig: activePayrollConfig,
-    persistedCosts
+    persistedCosts,
+    wholesaleRealCash,
   });
 
   const activePartners = partners.filter(p => p.is_active !== false && !isCompanyEntityPartner(p.name));
@@ -988,7 +991,7 @@ export function calculatePartnersFinancials(params: {
     const proLaboreReceived = share ? share.proLaboreReceived : 0;
     const dividendsReceived = share ? share.dividendsReceived : 0;
 
-    const partnerEconomicEquity = share ? share.shareOfOperationalEquity : 0;
+    const partnerEconomicEquity = share ? share.shareOfTotalCompanyEquity : 0;
     const stockCostShare = share ? share.shareOfStockAtCost : 0;
     const stockRetailShare = share ? share.shareOfStockAtRetail : 0;
     const stockPodUnitsEquivalent = unified.stock.totalUnitsInStock > 0 && hasDefinedCapital
@@ -1019,7 +1022,7 @@ export function calculatePartnersFinancials(params: {
 
   return {
     grossRevenue: unified.grossRevenue,
-    realCash: unified.cash.realCash,
+    realCash: unified.equity.realCash,
     stockPurchases: unified.allTimeMetrics.stockPurchases,
     cmv: unified.cmv,
     logisticsFee: unified.logisticsFee,
@@ -1031,13 +1034,13 @@ export function calculatePartnersFinancials(params: {
     totalOrdersCount: unified.totalOrders,
     totalPodsSold: unified.totalPodsSold,
     companyTotalProjectedProfit: 0,
-    companyTotalProjectedEquity: unified.equity.operationalEquityAtCost,
+    companyTotalProjectedEquity: unified.equity.totalCompanyEquityAtRetail,
     stockAssetUnits: unified.stock.totalUnitsInStock,
     stockAssetCost: unified.stock.stockAssetCost,
     stockAssetRetail: unified.stock.stockAssetRetail,
     stockPotentialGrossMargin: unified.stock.commercialPotentialMargin,
-    netCashAvailable: Math.max(0, unified.cash.realCash),
-    companyEconomicEquity: unified.equity.operationalEquityAtCost,
+    netCashAvailable: Math.max(0, unified.equity.realCash),
+    companyEconomicEquity: unified.equity.totalCompanyEquityAtRetail,
     totalNetCapitalInvested: unified.capTable.totalNetCapitalInvested,
     totalEquitySum: unified.capTable.isCapTableCalculable ? 100 : 0,
     isCapTableBalanced: true,

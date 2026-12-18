@@ -1694,6 +1694,7 @@ export default function FinanceDashboard({
 
   // ── MOTOR FINANCEIRO UNIFICADO SMK (FONTE ÚNICA DA VERDADE) ──
   const targetCompanyId = company?.id || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+  const wholesaleRealCash = isSmokingPodsOfficial ? (wholesaleKPIs?.realWholesaleCashBalance || 0) : 0;
   const unified = useMemo<UnifiedFinancialOverview>(() => {
     return calculateUnifiedFinancials({
       companyId: targetCompanyId,
@@ -1705,6 +1706,7 @@ export default function FinanceDashboard({
       payrollConfig,
       persistedCosts: persistedProductCosts,
       cleanSlateTimestamp: CLEAN_SLATE_RESET_TIMESTAMP,
+      wholesaleRealCash,
     });
   }, [
     targetCompanyId,
@@ -1716,6 +1718,7 @@ export default function FinanceDashboard({
     partnerTransactions,
     payrollConfig,
     persistedProductCosts,
+    wholesaleRealCash,
   ]);
 
   // Indicadores Oficiais Mapeados Diretamente do Motor Unificado
@@ -1729,7 +1732,6 @@ export default function FinanceDashboard({
   const totalPodsSold = unified.totalPodsSold;
   const brandSales = unified.brandSales;
   const retailRealCash = unified.cash.realCash;
-  const wholesaleRealCash = isSmokingPodsOfficial ? (wholesaleKPIs?.realWholesaleCashBalance || 0) : 0;
   const realCash = Math.round((retailRealCash + wholesaleRealCash) * 100) / 100;
   const isOfficialCashNegative = realCash < 0;
   const officialCashStockCostPct =
@@ -1758,8 +1760,9 @@ export default function FinanceDashboard({
       repurchases,
       companyId: targetCompanyId,
       payrollConfig,
+      wholesaleRealCash,
     });
-  }, [partnersList, partnerTransactions, rawOrdersList, allValidOrders, financeProductsList, persistedProductCosts, repurchases, targetCompanyId, payrollConfig]);
+  }, [partnersList, partnerTransactions, rawOrdersList, allValidOrders, financeProductsList, persistedProductCosts, repurchases, targetCompanyId, payrollConfig, wholesaleRealCash]);
 
   // Handler para exclusão segura de movimentações no Extrato
   const handleConfirmDeleteTx = async () => {
@@ -3864,7 +3867,7 @@ export default function FinanceDashboard({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5 sm:gap-4 items-stretch">
             {/* 1. Caixa Real */}
             <div className={`border rounded-2xl p-4 flex flex-col justify-between transition-all ${
-              unified.cash.isNegative
+              isOfficialCashNegative
                 ? "bg-rose-500/10 border-rose-500/30"
                 : "bg-black/40 border-white/15 hover:border-emerald-500/40"
             }`}>
@@ -3873,9 +3876,9 @@ export default function FinanceDashboard({
                   1. Caixa Real
                 </span>
                 <div className={`text-xl font-black ${
-                  unified.cash.isNegative ? "text-rose-400" : "text-emerald-400"
+                  isOfficialCashNegative ? "text-rose-400" : "text-emerald-400"
                 }`}>
-                  {formatBRL(unified.cash.realCash)}
+                  {formatBRL(realCash)}
                 </div>
               </div>
               <p className="text-[10px] text-white/50 pt-2 border-t border-white/10">
@@ -4349,7 +4352,7 @@ export default function FinanceDashboard({
             {unified.capTable.partnerShares.map((share) => {
               const item = unified.payroll.partnerItems.find((p: PartnerPayrollItem) => p.partner.id === share.partner.id);
               const hasAvailable = item ? item.availableToReceive > 0 : false;
-              const hasCash = (unified.cash.realCash || 0) > 0;
+              const hasCash = (realCash || 0) > 0;
               const canWithdraw = hasAvailable && hasCash;
               const isNegative = item ? item.availableToReceive < 0 : false;
 
@@ -4427,16 +4430,24 @@ export default function FinanceDashboard({
 
                     {/* Fatias Patrimoniais Proporcionais */}
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="bg-black/40 p-2.5 rounded-xl border border-white/5 space-y-0.5">
+                      <div
+                        className="bg-black/40 p-2.5 rounded-xl border border-white/5 space-y-0.5"
+                        title={`Fatia de ${share.equityPercentage.toFixed(2)}% sobre o Patrimônio Total da Loja (${formatBRL(totalCompanyEquity)} = Caixa Real + Venda do Estoque + Fiados)`}
+                      >
                         <span className="text-[10px] text-white/40 block">Patrimônio Proporcional</span>
-                        <span className="font-bold text-white">
-                          {share.isEquityCalculable ? formatBRL(share.shareOfOperationalEquity) : "—"}
+                        <span className="font-bold text-white block">
+                          {share.isEquityCalculable ? formatBRL(share.shareOfTotalCompanyEquity) : "—"}
                         </span>
+                        {share.isEquityCalculable && (
+                          <span className="text-[9px] text-white/35 block">
+                            A custo: {formatBRL(share.shareOfOperationalEquity)}
+                          </span>
+                        )}
                       </div>
 
                       <div className="bg-black/40 p-2.5 rounded-xl border border-white/5 space-y-0.5">
                         <span className="text-[10px] text-white/40 block">Fatia do Caixa Real</span>
-                        <span className="font-bold text-emerald-400">
+                        <span className="font-bold text-emerald-400 block">
                           {share.isEquityCalculable ? formatBRL(share.shareOfRealCash) : "—"}
                         </span>
                       </div>

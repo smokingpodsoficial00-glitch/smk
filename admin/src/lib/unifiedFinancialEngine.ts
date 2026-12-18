@@ -140,6 +140,7 @@ export interface PartnerEquityShare {
   shareOfStockAtRetail: number;
   shareOfAccountsReceivable: number;
   shareOfOperationalEquity: number;
+  shareOfTotalCompanyEquity: number;
   // Histórico de remuneração / pró-labore
   proLaboreReceived: number;
   dividendsReceived: number;
@@ -659,6 +660,7 @@ export function calculateCapTable(params: {
   partners: Partner[];
   transactions: PartnerTransaction[];
   operationalEquityAtCost: number;
+  totalCompanyEquityAtRetail?: number;
   stockAssetCost: number;
   stockAssetRetail: number;
   realCash: number;
@@ -668,11 +670,16 @@ export function calculateCapTable(params: {
     partners = [],
     transactions = [],
     operationalEquityAtCost,
+    totalCompanyEquityAtRetail,
     stockAssetCost,
     stockAssetRetail,
     realCash,
     accountsReceivable,
   } = params;
+  const effectiveTotalCompanyEquity =
+    totalCompanyEquityAtRetail !== undefined
+      ? totalCompanyEquityAtRetail
+      : Number((realCash + stockAssetRetail + accountsReceivable).toFixed(2));
 
   const realPartners = filterRealHumanPartners(partners);
 
@@ -763,18 +770,43 @@ export function calculateCapTable(params: {
       : "Capital líquido total negativo (retiradas superaram os aportes acumulados)."
     : undefined;
 
+  let lastPositiveIndex = -1;
+  for (let i = rawShares.length - 1; i >= 0; i--) {
+    if (rawShares[i].netCapital > 0) {
+      lastPositiveIndex = i;
+      break;
+    }
+  }
+
   let allocatedPct = 0;
+  let allocatedRealCash = 0;
+  let allocatedOperationalEquity = 0;
+  let allocatedTotalCompanyEquity = 0;
+
   const partnerShares: PartnerEquityShare[] = rawShares.map((item, index) => {
     let equityPct = 0;
     let statusText = "0,00%";
+    let shareOfRealCash = 0;
+    let shareOfOperationalEquity = 0;
+    let shareOfTotalCompanyEquity = 0;
 
     if (isCapTableCalculable && item.netCapital > 0) {
-      if (index === rawShares.length - 1) {
-        // Reconciliação exata no último sócio para fechar 100,00%
+      if (index === lastPositiveIndex) {
+        // Reconciliação exata no último sócio com capital líquido positivo para fechar 100,00% e no centavo
         equityPct = Number((100 - allocatedPct).toFixed(2));
+        shareOfRealCash = Number((realCash - allocatedRealCash).toFixed(2));
+        shareOfOperationalEquity = Number((operationalEquityAtCost - allocatedOperationalEquity).toFixed(2));
+        shareOfTotalCompanyEquity = Number((effectiveTotalCompanyEquity - allocatedTotalCompanyEquity).toFixed(2));
       } else {
         equityPct = Number(((item.netCapital / totalNetCapitalInvested) * 100).toFixed(2));
         allocatedPct += equityPct;
+        const factor = equityPct / 100;
+        shareOfRealCash = Number((realCash * factor).toFixed(2));
+        shareOfOperationalEquity = Number((operationalEquityAtCost * factor).toFixed(2));
+        shareOfTotalCompanyEquity = Number((effectiveTotalCompanyEquity * factor).toFixed(2));
+        allocatedRealCash += shareOfRealCash;
+        allocatedOperationalEquity += shareOfOperationalEquity;
+        allocatedTotalCompanyEquity += shareOfTotalCompanyEquity;
       }
       statusText = `${equityPct.toFixed(2)}%`;
     } else if (!isCapTableCalculable) {
@@ -797,11 +829,12 @@ export function calculateCapTable(params: {
       equityPercentage: equityPct,
       isEquityCalculable: isCapTableCalculable && item.netCapital >= 0,
       statusText,
-      shareOfRealCash: Number((realCash * shareFactor).toFixed(2)),
+      shareOfRealCash,
       shareOfStockAtCost: Number((stockAssetCost * shareFactor).toFixed(2)),
       shareOfStockAtRetail: Number((stockAssetRetail * shareFactor).toFixed(2)),
       shareOfAccountsReceivable: Number((accountsReceivable * shareFactor).toFixed(2)),
-      shareOfOperationalEquity: Number((operationalEquityAtCost * shareFactor).toFixed(2)),
+      shareOfOperationalEquity,
+      shareOfTotalCompanyEquity,
       proLaboreReceived: item.proLabore,
       dividendsReceived: item.dividends,
     };
@@ -991,6 +1024,7 @@ export function calculateUnifiedFinancials(params: {
   payrollConfig: PayrollConfig;
   persistedCosts?: Record<string, number>;
   cleanSlateTimestamp?: number;
+  wholesaleRealCash?: number;
 }): UnifiedFinancialOverview {
   const {
     companyId,
@@ -1002,6 +1036,7 @@ export function calculateUnifiedFinancials(params: {
     payrollConfig,
     persistedCosts = {},
     cleanSlateTimestamp = 0,
+    wholesaleRealCash = 0,
   } = params;
 
   // 1. Contexto de Pedidos e Fiados
@@ -1019,16 +1054,17 @@ export function calculateUnifiedFinancials(params: {
     persistedCosts,
   });
 
-  // 4. Patrimônio Operacional Integrado
+  // 4. Patrimônio Operacional Integrado (inclui saldo de caixa do atacado quando presente)
+  const effectiveRealCash = Number((cash.realCash + (wholesaleRealCash || 0)).toFixed(2));
   const operationalEquityAtCost = Number(
-    (cash.realCash + stock.stockAssetCost + totalFiadoPending).toFixed(2)
+    (effectiveRealCash + stock.stockAssetCost + totalFiadoPending).toFixed(2)
   );
   const totalCompanyEquityAtRetail = Number(
-    (cash.realCash + stock.stockAssetRetail + totalFiadoPending).toFixed(2)
+    (effectiveRealCash + stock.stockAssetRetail + totalFiadoPending).toFixed(2)
   );
 
   const equity: OperationalEquityOverview = {
-    realCash: cash.realCash,
+    realCash: effectiveRealCash,
     stockAssetCost: stock.stockAssetCost,
     accountsReceivable: totalFiadoPending,
     operationalEquityAtCost,
@@ -1042,9 +1078,10 @@ export function calculateUnifiedFinancials(params: {
     partners,
     transactions: partnerTransactions,
     operationalEquityAtCost,
+    totalCompanyEquityAtRetail,
     stockAssetCost: stock.stockAssetCost,
     stockAssetRetail: stock.stockAssetRetail,
-    realCash: cash.realCash,
+    realCash: effectiveRealCash,
     accountsReceivable: totalFiadoPending,
   });
 
