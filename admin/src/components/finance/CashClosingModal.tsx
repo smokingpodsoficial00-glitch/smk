@@ -3,24 +3,14 @@ import {
   X,
   ClipboardCheck,
   History,
-  Calendar,
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
   AlertTriangle,
   TrendingUp,
-  TrendingDown,
-  Smartphone,
-  Banknote,
-  CreditCard,
-  Clock,
   Trash2,
   Loader2,
-  ShieldCheck,
-  Search,
-  Truck,
-  FileText,
-  Sparkles,
+  Box,
 } from "lucide-react";
 import { formatBRL } from "@/lib/cart";
 import {
@@ -41,6 +31,7 @@ interface CashClosingModalProps {
   companyId?: string;
   operatorName?: string;
   orders: any[];
+  products: any[];
   repurchases: any[];
   partnerTransactions: any[];
   officialRealCash: number;
@@ -53,6 +44,7 @@ export function CashClosingModal({
   companyId,
   operatorName,
   orders,
+  products,
   repurchases,
   partnerTransactions,
   officialRealCash,
@@ -62,9 +54,8 @@ export function CashClosingModal({
   const [activeTab, setActiveTab] = useState<"fechamento" | "historico">("fechamento");
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
   const [paymentFilter, setPaymentFilter] = useState<"ALL" | CashPaymentBucket>("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
 
-  // Conferência de caixa
+  // Conferência
   const [compareMode, setCompareMode] = useState<CashClosingCompareMode>("CAIXA_TOTAL");
   const [useSplitInputs, setUseSplitInputs] = useState(false);
   const [countedTotalInput, setCountedTotalInput] = useState("");
@@ -84,6 +75,7 @@ export function CashClosingModal({
   useEffect(() => {
     if (!isOpen) return;
     setSelectedDateKey(getTodaySaoPauloDateKey());
+    setPaymentFilter("ALL");
     setFormError(null);
     setSuccessMessage(null);
     setLoadingHistory(true);
@@ -99,24 +91,17 @@ export function CashClosingModal({
     return buildDailyCashSummary({
       dateKey: selectedDateKey,
       orders,
+      products,
       repurchases,
       partnerTransactions,
       officialRealCash,
     });
-  }, [selectedDateKey, orders, repurchases, partnerTransactions, officialRealCash]);
+  }, [selectedDateKey, orders, products, repurchases, partnerTransactions, officialRealCash]);
 
   const filteredSales = useMemo(() => {
-    return dailySummary.sales.filter((sale) => {
-      if (paymentFilter !== "ALL" && sale.paymentBucket !== paymentFilter) return false;
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase().trim();
-      return (
-        sale.clientName.toLowerCase().includes(q) ||
-        sale.itemsSummary.toLowerCase().includes(q) ||
-        sale.paymentMethodLabel.toLowerCase().includes(q)
-      );
-    });
-  }, [dailySummary.sales, paymentFilter, searchQuery]);
+    if (paymentFilter === "ALL") return dailySummary.sales;
+    return dailySummary.sales.filter((s) => s.paymentBucket === paymentFilter);
+  }, [dailySummary.sales, paymentFilter]);
 
   const parseAmount = (raw: string): number | null => {
     const cleaned = raw.trim().replace(/\./g, "").replace(",", ".");
@@ -157,7 +142,6 @@ export function CashClosingModal({
     [closings, selectedDateKey]
   );
 
-  // KPIs do Histórico
   const historyStats = useMemo(() => {
     let batidos = 0;
     let totalQuebra = 0;
@@ -187,21 +171,26 @@ export function CashClosingModal({
     setSuccessMessage(null);
 
     if (countedCashTotal === null || countedCashTotal < 0) {
-      setFormError("Informe o valor conferido no seu caixa antes de registrar.");
+      setFormError("Informe o valor conferido no caixa.");
       return;
     }
 
     if (liveStatus !== "BATIDO" && !notesInput.trim()) {
       setFormError(
         liveStatus === "QUEBRA"
-          ? "Informe uma observação explicando o motivo da quebra de caixa."
-          : "Informe uma observação explicando o motivo da sobra no caixa."
+          ? "Explique na observação o motivo da quebra."
+          : "Explique na observação o motivo da sobra."
       );
       return;
     }
 
     try {
       setIsSaving(true);
+      const flavorsSummary = dailySummary.stock.soldFlavors.map((f) => {
+        const name = [f.brand, f.model].filter(Boolean).join(" ").trim();
+        return `${f.qtySold}x ${name} (${f.flavor})`;
+      });
+
       const res = await saveCashClosingRecord(
         {
           companyId: companyId || "",
@@ -227,6 +216,10 @@ export function CashClosingModal({
           countedPix: useSplitInputs ? countedPixVal : null,
           countedDinheiro: useSplitInputs ? countedDinheiroVal : null,
           notes: notesInput.trim(),
+          stockHadBefore: dailySummary.stock.hadBefore,
+          stockSoldCount: dailySummary.stock.soldCount,
+          stockRemainingCount: dailySummary.stock.remainingCount,
+          soldFlavorsSummary: flavorsSummary,
         },
         companyId
       );
@@ -237,13 +230,13 @@ export function CashClosingModal({
       setCountedPixInput("");
       setCountedDinheiroInput("");
       setNotesInput("");
-      setSuccessMessage("Fechamento registrado no histórico! (Caixa Real Oficial não foi alterado)");
+      setSuccessMessage("Fechamento salvo no histórico.");
       setTimeout(() => {
         setSuccessMessage(null);
         setActiveTab("historico");
-      }, 900);
+      }, 700);
     } catch (err: any) {
-      setFormError(err?.message || "Erro inesperado ao salvar fechamento.");
+      setFormError(err?.message || "Erro ao salvar fechamento.");
     } finally {
       setIsSaving(false);
     }
@@ -261,108 +254,59 @@ export function CashClosingModal({
     }
   };
 
-  const getBucketBadge = (bucket: CashPaymentBucket, label: string) => {
-    switch (bucket) {
-      case "PIX":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-            <Smartphone className="size-2.5" />
-            {label}
-          </span>
-        );
-      case "DINHEIRO":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-            <Banknote className="size-2.5" />
-            {label}
-          </span>
-        );
-      case "CARTAO":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
-            <CreditCard className="size-2.5" />
-            {label}
-          </span>
-        );
-      case "FIADO_PENDENTE":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30">
-            <Clock className="size-2.5" />
-            {label}
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-white/70 border border-white/15">
-            {label}
-          </span>
-        );
-    }
+  const paymentBadgeStyle = (bucket: CashPaymentBucket) => {
+    if (bucket === "PIX") return "text-emerald-400 bg-emerald-500/10 border-emerald-500/25";
+    if (bucket === "DINHEIRO") return "text-amber-300 bg-amber-500/10 border-amber-500/25";
+    if (bucket === "CARTAO") return "text-sky-300 bg-sky-500/10 border-sky-500/25";
+    if (bucket === "FIADO_PENDENTE") return "text-orange-300 bg-orange-500/10 border-orange-500/25";
+    return "text-white/65 bg-white/5 border-white/10";
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5 animate-in fade-in duration-200 overflow-y-auto">
-      <div className="bg-[#111113] border border-white/15 rounded-3xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl text-white overflow-hidden">
-        {/* ━━━ HEADER ━━━ */}
-        <div className="px-5 sm:px-7 py-4 sm:py-5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 bg-[#141417]">
-          <div className="flex items-center gap-3">
-            <div className="size-10 sm:size-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <ClipboardCheck className="size-5 sm:size-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-extrabold text-base sm:text-lg text-white tracking-tight">
-                  Fechamento de Caixa
-                </h3>
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-white/5 text-white/65 border border-white/10 px-2 py-0.5 rounded-full">
-                  <ShieldCheck className="size-3 text-emerald-400" />
-                  Apenas conferência • Não altera o Caixa Real
-                </span>
-              </div>
-              <p className="text-xs text-white/50 mt-0.5">
-                Conferência diária das vendas por forma de pagamento, registro de quebras/sobras e histórico.
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 animate-in fade-in duration-150">
+      <div className="bg-[#0d0d0f] border border-white/12 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl text-white overflow-hidden">
+        {/* ━━━ HEADER MINIMALISTA ━━━ */}
+        <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <ClipboardCheck className="size-4 text-emerald-400 shrink-0" />
+            <h3 className="text-sm font-extrabold text-white tracking-tight">
+              Fechamento de Caixa
+            </h3>
+            {existingClosingForDate && activeTab === "fechamento" && (
+              <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
+                Conferido
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-2">
-            {/* Abas internas */}
-            <div className="inline-flex items-center bg-black/50 p-1 rounded-xl border border-white/10">
+          <div className="flex items-center gap-2">
+            {/* Abas enxutas */}
+            <div className="inline-flex bg-white/[0.04] p-0.5 rounded-lg border border-white/10">
               <button
                 type="button"
                 onClick={() => setActiveTab("fechamento")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
                   activeTab === "fechamento"
-                    ? "bg-white text-black shadow-sm"
-                    : "text-white/60 hover:text-white"
+                    ? "bg-white text-black"
+                    : "text-white/55 hover:text-white"
                 }`}
               >
-                <ClipboardCheck className="size-3.5" />
-                <span>Fechamento</span>
+                Dia
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("historico")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   activeTab === "historico"
-                    ? "bg-white text-black shadow-sm"
-                    : "text-white/60 hover:text-white"
+                    ? "bg-white text-black"
+                    : "text-white/55 hover:text-white"
                 }`}
               >
-                <History className="size-3.5" />
                 <span>Histórico</span>
                 {closings.length > 0 && (
-                  <span
-                    className={`text-[10px] font-black px-1.5 py-0.2 rounded-full ${
-                      activeTab === "historico"
-                        ? "bg-black/15 text-black"
-                        : "bg-white/10 text-white/80"
-                    }`}
-                  >
-                    {closings.length}
-                  </span>
+                  <span className="text-[10px] opacity-70">{closings.length}</span>
                 )}
               </button>
             </div>
@@ -370,317 +314,328 @@ export function CashClosingModal({
             <button
               type="button"
               onClick={onClose}
-              className="text-white/60 hover:text-white p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               title="Fechar"
             >
-              <X className="size-5" />
+              <X className="size-4" />
             </button>
           </div>
         </div>
 
-        {/* ━━━ BODY ROLÁVEL ━━━ */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-5">
-          {/* ═══════════════════════════════════════════════════════════════════ */}
-          {/* ABA 1: FECHAMENTO DO DIA                                            */}
-          {/* ═══════════════════════════════════════════════════════════════════ */}
+        {/* ━━━ CONTEÚDO ━━━ */}
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-4">
           {activeTab === "fechamento" && (
             <>
-              {/* Barra de Data & Referência */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white/[0.03] border border-white/10 rounded-2xl px-4 py-3">
-                <div className="flex items-center gap-2 flex-wrap">
+              {/* Linha de Data + Caixa Real Oficial */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setSelectedDateKey((prev) => shiftDateKey(prev, -1))}
-                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/70 hover:text-white transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 border border-white/10 text-white/70 hover:text-white cursor-pointer"
                     title="Dia anterior"
                   >
-                    <ChevronLeft className="size-4" />
+                    <ChevronLeft className="size-3.5" />
                   </button>
-
-                  <div className="relative flex items-center gap-2 bg-black/50 border border-white/15 rounded-xl px-3 py-1.5">
-                    <Calendar className="size-3.5 text-emerald-400 shrink-0" />
-                    <input
-                      type="date"
-                      value={selectedDateKey}
-                      max={todayKey}
-                      onChange={(e) => {
-                        if (e.target.value) setSelectedDateKey(e.target.value);
-                      }}
-                      className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer [color-scheme:dark]"
-                    />
-                  </div>
-
+                  <input
+                    type="date"
+                    value={selectedDateKey}
+                    max={todayKey}
+                    onChange={(e) => {
+                      if (e.target.value) setSelectedDateKey(e.target.value);
+                    }}
+                    className="bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs font-bold text-white focus:outline-none cursor-pointer [color-scheme:dark]"
+                  />
                   <button
                     type="button"
                     disabled={selectedDateKey >= todayKey}
                     onClick={() => setSelectedDateKey((prev) => shiftDateKey(prev, 1))}
-                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/70 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 border border-white/10 text-white/70 hover:text-white disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
                     title="Próximo dia"
                   >
-                    <ChevronRight className="size-4" />
+                    <ChevronRight className="size-3.5" />
                   </button>
-
                   {selectedDateKey !== todayKey && (
                     <button
                       type="button"
                       onClick={() => setSelectedDateKey(todayKey)}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                      className="text-[11px] font-bold text-emerald-400 hover:underline px-1.5 cursor-pointer"
                     >
-                      Voltar p/ Hoje
+                      Hoje
                     </button>
                   )}
+                </div>
 
-                  {existingClosingForDate && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-full">
-                      <CheckCircle2 className="size-3" />
-                      Dia já conferido
+                <div className="flex items-center gap-4 text-xs text-white/55">
+                  <span>
+                    Entrou hoje:{" "}
+                    <strong className="text-white">
+                      {formatBRL(dailySummary.expectedSalesCashTotal)}
+                    </strong>
+                  </span>
+                  {dailySummary.localShippingTotal > 0 && (
+                    <span>
+                      Motoboy:{" "}
+                      <strong className="text-white/80">
+                        {formatBRL(dailySummary.localShippingTotal)}
+                      </strong>
                     </span>
+                  )}
+                  <span>
+                    Caixa Real:{" "}
+                    <strong className="text-emerald-400">
+                      {formatBRL(dailySummary.officialRealCashSnapshot)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* 1. Resumo por Forma de Pagamento (Minimalista em 1 faixa) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/10 bg-white/[0.025] border border-white/10 rounded-xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPaymentFilter((f) => (f === "PIX" ? "ALL" : "PIX"))}
+                  className={`p-3 text-left transition-colors cursor-pointer ${
+                    paymentFilter === "PIX" ? "bg-emerald-500/10" : "hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
+                    Pix ({dailySummary.pixCount})
+                  </span>
+                  <span className="text-base font-black text-white mt-0.5 block">
+                    {formatBRL(dailySummary.pixTotal)}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentFilter((f) => (f === "DINHEIRO" ? "ALL" : "DINHEIRO"))}
+                  className={`p-3 text-left transition-colors cursor-pointer ${
+                    paymentFilter === "DINHEIRO" ? "bg-amber-500/10" : "hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 block">
+                    Dinheiro ({dailySummary.dinheiroCount})
+                  </span>
+                  <span className="text-base font-black text-white mt-0.5 block">
+                    {formatBRL(dailySummary.dinheiroTotal)}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentFilter((f) => (f === "CARTAO" ? "ALL" : "CARTAO"))}
+                  className={`p-3 text-left transition-colors cursor-pointer ${
+                    paymentFilter === "CARTAO" ? "bg-sky-500/10" : "hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 block">
+                    Cartão ({dailySummary.cartaoCount})
+                  </span>
+                  <span className="text-base font-black text-white mt-0.5 block">
+                    {formatBRL(dailySummary.cartaoTotal)}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPaymentFilter((f) => (f === "FIADO_PENDENTE" ? "ALL" : "FIADO_PENDENTE"))
+                  }
+                  className={`p-3 text-left transition-colors cursor-pointer ${
+                    paymentFilter === "FIADO_PENDENTE"
+                      ? "bg-orange-500/10"
+                      : "hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-orange-300 block">
+                    Fiado ({dailySummary.fiadoPendingCount})
+                  </span>
+                  <span className="text-base font-black text-orange-300 mt-0.5 block">
+                    {formatBRL(dailySummary.fiadoPendingTotal)}
+                  </span>
+                </button>
+              </div>
+
+              {/* 2. Grade 2 colunas: Clientes do Dia + Conferência de Estoque */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Coluna A: Clientes que Compraram */}
+                <div className="border border-white/10 rounded-xl bg-black/30 flex flex-col overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-white/70">
+                      Vendas do Dia ({filteredSales.length})
+                    </span>
+                    {paymentFilter !== "ALL" && (
+                      <button
+                        type="button"
+                        onClick={() => setPaymentFilter("ALL")}
+                        className="text-[10px] font-bold text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        Ver todas
+                      </button>
+                    )}
+                  </div>
+
+                  {filteredSales.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-white/35">
+                      Nenhuma venda neste dia.
+                    </div>
+                  ) : (
+                    <div className="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-white/5">
+                      {filteredSales.map((sale) => (
+                        <div
+                          key={sale.id}
+                          className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-mono text-white/40">
+                                {sale.timeStr}
+                              </span>
+                              <span className="font-bold text-white truncate">
+                                {sale.clientName}
+                              </span>
+                              <span
+                                className={`text-[9px] font-bold px-1.5 py-0.2 rounded border shrink-0 ${paymentBadgeStyle(
+                                  sale.paymentBucket
+                                )}`}
+                              >
+                                {sale.paymentMethodLabel}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-white/45 truncate mt-0.5">
+                              {sale.itemsSummary}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span
+                              className={`font-bold ${
+                                sale.isFiadoPending ? "text-orange-300" : "text-white"
+                              }`}
+                            >
+                              {sale.isFiadoPending
+                                ? sale.fiadoUpfrontPaid > 0
+                                  ? formatBRL(sale.fiadoUpfrontPaid)
+                                  : formatBRL(sale.totalCharged)
+                                : formatBRL(sale.expectedInCash)}
+                            </span>
+                            {sale.shippingFee > 0 && !sale.isNational && (
+                              <span className="block text-[9px] text-white/35">
+                                +{formatBRL(sale.shippingFee)} frete
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                <div className="flex items-center gap-4 text-xs">
-                  <div>
-                    <span className="text-white/45 block text-[10px] uppercase font-bold">
-                      Vendas do Dia
+                {/* Coluna B: Conferência de Estoque (Tinha / Saíram / Sobraram + Sabores) */}
+                <div className="border border-white/10 rounded-xl bg-black/30 flex flex-col overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-white/70 flex items-center gap-1.5">
+                      <Box className="size-3.5 text-emerald-400" />
+                      Estoque do Dia
                     </span>
-                    <span className="font-extrabold text-white">
-                      {dailySummary.totalOrdersCount}{" "}
-                      {dailySummary.totalOrdersCount === 1 ? "cliente" : "clientes"} ·{" "}
-                      {dailySummary.totalPodsSold} un
-                    </span>
+                    {dailySummary.stock.restockedCount > 0 && (
+                      <span className="text-[10px] font-semibold text-emerald-400">
+                        +{dailySummary.stock.restockedCount} un recompra hoje
+                      </span>
+                    )}
                   </div>
-                  <div className="border-l border-white/10 pl-4">
-                    <span className="text-white/45 block text-[10px] uppercase font-bold">
-                      Caixa Real Oficial
-                    </span>
-                    <span className="font-black text-emerald-400">
-                      {formatBRL(dailySummary.officialRealCashSnapshot)}
-                    </span>
-                  </div>
-                </div>
-              </div>
 
-              {/* 4 KPIs por Forma de Pagamento */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="bg-emerald-500/[0.07] border border-emerald-500/25 rounded-2xl p-4 space-y-1">
-                  <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <Smartphone className="size-3.5" />
-                    Pix
-                  </span>
-                  <div className="text-xl sm:text-2xl font-black text-white">
-                    {formatBRL(dailySummary.pixTotal)}
-                  </div>
-                  <p className="text-[11px] text-white/45">
-                    {dailySummary.pixCount}{" "}
-                    {dailySummary.pixCount === 1 ? "venda paga" : "vendas pagas"}
-                  </p>
-                </div>
-
-                <div className="bg-amber-500/[0.07] border border-amber-500/25 rounded-2xl p-4 space-y-1">
-                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <Banknote className="size-3.5" />
-                    Dinheiro
-                  </span>
-                  <div className="text-xl sm:text-2xl font-black text-white">
-                    {formatBRL(dailySummary.dinheiroTotal)}
-                  </div>
-                  <p className="text-[11px] text-white/45">
-                    {dailySummary.dinheiroCount}{" "}
-                    {dailySummary.dinheiroCount === 1 ? "venda em espécie" : "vendas em espécie"}
-                  </p>
-                </div>
-
-                <div className="bg-sky-500/[0.07] border border-sky-500/25 rounded-2xl p-4 space-y-1">
-                  <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <CreditCard className="size-3.5" />
-                    Cartão
-                  </span>
-                  <div className="text-xl sm:text-2xl font-black text-white">
-                    {formatBRL(dailySummary.cartaoTotal)}
-                  </div>
-                  <p className="text-[11px] text-white/45">
-                    {dailySummary.cartaoCount}{" "}
-                    {dailySummary.cartaoCount === 1 ? "venda no cartão" : "vendas no cartão"}
-                  </p>
-                </div>
-
-                <div className="bg-orange-500/[0.07] border border-orange-500/25 rounded-2xl p-4 space-y-1">
-                  <span className="text-[10px] font-bold text-orange-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <Clock className="size-3.5" />
-                    Fiado (A Receber)
-                  </span>
-                  <div className="text-xl sm:text-2xl font-black text-orange-300">
-                    {formatBRL(dailySummary.fiadoPendingTotal)}
-                  </div>
-                  <p className="text-[11px] text-white/45">
-                    {dailySummary.fiadoPendingCount} em aberto (fora do caixa)
-                  </p>
-                </div>
-              </div>
-
-              {/* Faixa Consolidada do Dia */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="bg-white/[0.03] border border-white/10 rounded-2xl px-4 py-3 flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider block">
-                      Entrou em Vendas ({dailySummary.dateLabel})
-                    </span>
-                    <span className="text-lg font-black text-emerald-400">
-                      {formatBRL(dailySummary.expectedSalesCashTotal)}
-                    </span>
-                  </div>
-                  <Sparkles className="size-4 text-emerald-400/70" />
-                </div>
-
-                <div className="bg-white/[0.03] border border-white/10 rounded-2xl px-4 py-3 flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider block">
-                      Frete Local (Motoboy)
-                    </span>
-                    <span className="text-lg font-extrabold text-white/80">
-                      {formatBRL(dailySummary.localShippingTotal)}
-                    </span>
-                  </div>
-                  <Truck className="size-4 text-white/40" />
-                </div>
-
-                <div className="bg-white/[0.03] border border-white/10 rounded-2xl px-4 py-3 flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider block">
-                      Saídas Lançadas no Dia
-                    </span>
-                    <span className="text-lg font-extrabold text-rose-300">
-                      {formatBRL(dailySummary.dayRepurchasesTotal + dailySummary.dayExpensesTotal)}
-                    </span>
-                  </div>
-                  <TrendingDown className="size-4 text-rose-400/70" />
-                </div>
-              </div>
-
-              {/* Lista de Clientes do Dia */}
-              <div className="bg-black/40 border border-white/10 rounded-2xl overflow-hidden">
-                <div className="px-4 py-3 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h4 className="text-xs font-extrabold text-white uppercase tracking-wider">
-                      Clientes que Compraram ({filteredSales.length})
-                    </h4>
-                    <div className="flex items-center gap-1 flex-wrap">
-                      {(
-                        [
-                          { id: "ALL", label: "Todos" },
-                          { id: "PIX", label: "Pix" },
-                          { id: "DINHEIRO", label: "Dinheiro" },
-                          { id: "CARTAO", label: "Cartão" },
-                          { id: "FIADO_PENDENTE", label: "Fiado" },
-                        ] as const
-                      ).map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setPaymentFilter(f.id)}
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
-                            paymentFilter === f.id
-                              ? "bg-white text-black"
-                              : "bg-white/5 text-white/55 hover:text-white"
-                          }`}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
+                  {/* 3 Números Essenciais */}
+                  <div className="grid grid-cols-3 divide-x divide-white/10 border-b border-white/10 bg-white/[0.02]">
+                    <div className="px-3 py-2.5 text-center">
+                      <span className="text-[10px] text-white/45 uppercase font-bold block">
+                        Tinha
+                      </span>
+                      <span className="text-base font-extrabold text-white/85">
+                        {dailySummary.stock.hadBefore}
+                      </span>
+                    </div>
+                    <div className="px-3 py-2.5 text-center">
+                      <span className="text-[10px] text-rose-400/80 uppercase font-bold block">
+                        Saíram
+                      </span>
+                      <span className="text-base font-extrabold text-rose-400">
+                        -{dailySummary.stock.soldCount}
+                      </span>
+                    </div>
+                    <div className="px-3 py-2.5 text-center">
+                      <span className="text-[10px] text-emerald-400 uppercase font-bold block">
+                        Sobraram
+                      </span>
+                      <span className="text-base font-black text-emerald-400">
+                        {dailySummary.stock.remainingCount}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="relative w-full sm:w-56">
-                    <Search className="size-3.5 text-white/40 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Buscar cliente ou produto..."
-                      className="w-full bg-black/60 border border-white/10 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-emerald-500/40"
-                    />
-                  </div>
-                </div>
-
-                {filteredSales.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-white/45">
-                    Nenhuma venda encontrada para {dailySummary.dateLabel}
-                    {paymentFilter !== "ALL" ? " neste filtro de pagamento" : ""}.
-                  </div>
-                ) : (
-                  <div className="max-h-64 overflow-y-auto custom-scrollbar divide-y divide-white/5">
-                    {filteredSales.map((sale) => (
-                      <div
-                        key={sale.id}
-                        className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-white/[0.02] transition-colors"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[11px] font-mono text-white/45">
-                              {sale.timeStr}
+                  {/* Sabores que saíram */}
+                  {dailySummary.stock.soldFlavors.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-white/35">
+                      Nenhum pod saiu neste dia.
+                    </div>
+                  ) : (
+                    <div className="max-h-40 overflow-y-auto custom-scrollbar divide-y divide-white/5">
+                      {dailySummary.stock.soldFlavors.map((item) => (
+                        <div
+                          key={item.key}
+                          className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0 flex-1 flex items-center gap-2">
+                            <span className="text-[11px] font-black text-rose-400 bg-rose-500/10 border border-rose-500/20 px-1.5 py-0.5 rounded shrink-0">
+                              -{item.qtySold}
                             </span>
-                            <span className="text-xs font-bold text-white truncate">
-                              {sale.clientName}
-                            </span>
-                            {getBucketBadge(sale.paymentBucket, sale.paymentMethodLabel)}
+                            <div className="min-w-0">
+                              <span className="font-bold text-white truncate block">
+                                {[item.brand, item.model].filter(Boolean).join(" ")}
+                              </span>
+                              <span className="text-[11px] text-white/50 truncate block">
+                                {item.flavor}
+                              </span>
+                            </div>
                           </div>
-                          <p className="text-[11px] text-white/55 truncate">
-                            {sale.itemsSummary}
-                          </p>
-                        </div>
 
-                        <div className="flex items-center sm:flex-col sm:items-end justify-between gap-1 shrink-0">
-                          <span
-                            className={`text-xs font-extrabold ${
-                              sale.isFiadoPending ? "text-orange-300" : "text-emerald-400"
-                            }`}
-                          >
-                            {sale.isFiadoPending
-                              ? sale.fiadoUpfrontPaid > 0
-                                ? `Entrada ${formatBRL(sale.fiadoUpfrontPaid)}`
-                                : `A receber ${formatBRL(sale.totalCharged)}`
-                              : formatBRL(sale.expectedInCash)}
-                          </span>
-                          {sale.shippingFee > 0 && !sale.isNational && (
-                            <span className="text-[10px] text-white/40">
-                              + {formatBRL(sale.shippingFee)} motoboy
-                            </span>
-                          )}
+                          <div className="text-right shrink-0">
+                            {item.remainingStock === null ? (
+                              <span className="text-[10px] text-white/35">—</span>
+                            ) : item.remainingStock === 0 ? (
+                              <span className="text-[10px] font-bold text-orange-300 bg-orange-500/10 border border-orange-500/25 px-2 py-0.5 rounded-full">
+                                Zerou (0)
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-bold text-emerald-400">
+                                Restam {item.remainingStock}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* Conferência & Registro de Quebra / Sobra */}
-              <div className="bg-gradient-to-br from-white/[0.04] to-black/60 border border-white/15 rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
-                  <div>
-                    <h4 className="text-sm font-extrabold text-white flex items-center gap-2">
-                      <ClipboardCheck className="size-4 text-emerald-400" />
-                      Conferir Caixa & Registrar Quebra / Sobra
-                    </h4>
-                    <p className="text-[11px] text-white/50 mt-0.5">
-                      Compare o valor que realmente está no seu caixa com o valor esperado do sistema.
-                    </p>
-                  </div>
-
-                  {/* Modo de Comparação */}
-                  <div className="inline-flex items-center bg-black/60 p-1 rounded-xl border border-white/10 self-start sm:self-auto">
+              {/* 3. Conferência de Caixa & Registro (Compacto) */}
+              <div className="border border-white/12 rounded-xl bg-white/[0.025] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex bg-black/50 p-0.5 rounded-lg border border-white/10">
                     <button
                       type="button"
                       onClick={() => {
                         setCompareMode("CAIXA_TOTAL");
                         setFormError(null);
                       }}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                         compareMode === "CAIXA_TOTAL"
-                          ? "bg-emerald-500 text-black"
-                          : "text-white/60 hover:text-white"
+                          ? "bg-white text-black"
+                          : "text-white/55 hover:text-white"
                       }`}
                     >
-                      Caixa Real Oficial ({formatBRL(dailySummary.officialRealCashSnapshot)})
+                      Caixa Oficial ({formatBRL(dailySummary.officialRealCashSnapshot)})
                     </button>
                     <button
                       type="button"
@@ -688,256 +643,199 @@ export function CashClosingModal({
                         setCompareMode("MOVIMENTO_DIA");
                         setFormError(null);
                       }}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                         compareMode === "MOVIMENTO_DIA"
-                          ? "bg-emerald-500 text-black"
-                          : "text-white/60 hover:text-white"
+                          ? "bg-white text-black"
+                          : "text-white/55 hover:text-white"
                       }`}
                     >
-                      Só Vendas do Dia ({formatBRL(dailySummary.expectedSalesCashTotal)})
+                      Vendas do Dia ({formatBRL(dailySummary.expectedSalesCashTotal)})
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setUseSplitInputs((v) => !v)}
+                      className="text-[11px] text-white/50 hover:text-white underline cursor-pointer"
+                    >
+                      {useSplitInputs ? "Total único" : "Separar Pix + Dinheiro"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleFillExact}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer"
+                    >
+                      Bateu exato
                     </button>
                   </div>
                 </div>
 
-                {/* Inputs de Conferência */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                  <div className="lg:col-span-7 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-[11px] font-bold text-white/75 uppercase tracking-wider">
-                        {useSplitInputs
-                          ? "Quanto tem no caixa agora (Pix/Banco + Dinheiro)"
-                          : "Valor Real Conferido no Caixa (R$)"}
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setUseSplitInputs((v) => !v)}
-                          className="text-[11px] font-semibold text-white/55 hover:text-white underline cursor-pointer"
-                        >
-                          {useSplitInputs ? "Digitar total único" : "Separar Pix + Dinheiro"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleFillExact}
-                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-all cursor-pointer"
-                        >
-                          Bateu exato
-                        </button>
-                      </div>
-                    </div>
-
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  {/* Valor conferido */}
+                  <div className="sm:col-span-5">
                     {useSplitInputs ? (
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <span className="text-[10px] text-emerald-400 font-bold uppercase block mb-1">
-                            Pix / Conta Bancária (R$)
-                          </span>
+                          <label className="text-[10px] font-bold text-emerald-400 uppercase block mb-1">
+                            Pix / Conta
+                          </label>
                           <input
                             type="text"
                             inputMode="decimal"
                             value={countedPixInput}
                             onChange={(e) => setCountedPixInput(e.target.value)}
-                            placeholder="Ex: 450,00"
-                            className="w-full bg-black/60 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white placeholder:text-white/30 focus:outline-none focus:border-emerald-500/50"
+                            placeholder="0,00"
+                            className="w-full bg-black/60 border border-white/15 rounded-lg px-3 py-2 text-sm font-bold text-white placeholder:text-white/25 focus:outline-none focus:border-emerald-500/50"
                           />
                         </div>
                         <div>
-                          <span className="text-[10px] text-amber-400 font-bold uppercase block mb-1">
-                            Dinheiro em Mãos (R$)
-                          </span>
+                          <label className="text-[10px] font-bold text-amber-400 uppercase block mb-1">
+                            Dinheiro
+                          </label>
                           <input
                             type="text"
                             inputMode="decimal"
                             value={countedDinheiroInput}
                             onChange={(e) => setCountedDinheiroInput(e.target.value)}
-                            placeholder="Ex: 120,00"
-                            className="w-full bg-black/60 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white placeholder:text-white/30 focus:outline-none focus:border-amber-500/50"
+                            placeholder="0,00"
+                            className="w-full bg-black/60 border border-white/15 rounded-lg px-3 py-2 text-sm font-bold text-white placeholder:text-white/25 focus:outline-none focus:border-amber-500/50"
                           />
                         </div>
                       </div>
                     ) : (
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={countedTotalInput}
-                        onChange={(e) => setCountedTotalInput(e.target.value)}
-                        placeholder={`Esperado: ${referenceExpected.toFixed(2).replace(".", ",")}`}
-                        className="w-full bg-black/60 border border-white/15 rounded-xl px-4 py-2.5 text-base font-black text-white placeholder:text-white/30 focus:outline-none focus:border-emerald-500/50"
-                      />
+                      <div>
+                        <label className="text-[10px] font-bold text-white/55 uppercase block mb-1">
+                          Quanto tem no caixa (R$)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={countedTotalInput}
+                          onChange={(e) => setCountedTotalInput(e.target.value)}
+                          placeholder={`Esperado: ${referenceExpected.toFixed(2).replace(".", ",")}`}
+                          className="w-full bg-black/60 border border-white/15 rounded-lg px-3 py-2 text-sm font-black text-white placeholder:text-white/25 focus:outline-none focus:border-emerald-500/50"
+                        />
+                      </div>
                     )}
-
-                    {/* Observação */}
-                    <div>
-                      <label className="text-[11px] font-bold text-white/75 uppercase tracking-wider flex items-center gap-1.5 mb-1">
-                        <FileText className="size-3.5 text-white/50" />
-                        Observação{" "}
-                        {liveStatus && liveStatus !== "BATIDO" ? (
-                          <span className="text-amber-400 normal-case font-semibold">
-                            (obrigatório explicar a diferença)
-                          </span>
-                        ) : (
-                          <span className="text-white/40 normal-case font-normal">(opcional)</span>
-                        )}
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={notesInput}
-                        onChange={(e) => setNotesInput(e.target.value)}
-                        placeholder="Ex: Quebra de R$ 10,00 de troco do motoboy, taxa de cartão, ou cliente transferiu R$ 5 a mais..."
-                        className="w-full bg-black/60 border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-emerald-500/50 resize-none"
-                      />
-                    </div>
                   </div>
 
-                  {/* Card de Resultado Instantâneo */}
-                  <div className="lg:col-span-5 bg-black/60 border border-white/10 rounded-2xl p-4 space-y-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-white/50">Esperado no sistema:</span>
-                      <span className="font-bold text-white">{formatBRL(referenceExpected)}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-white/50">Conferido no caixa:</span>
-                      <span className="font-bold text-white">
-                        {countedCashTotal !== null ? formatBRL(countedCashTotal) : "—"}
-                      </span>
-                    </div>
-
-                    <div className="pt-2.5 border-t border-white/10">
-                      {liveStatus === null ? (
-                        <div className="text-center py-2 text-xs text-white/40">
-                          Digite o valor conferido para calcular se bateu ou se houve quebra/sobra.
-                        </div>
-                      ) : liveStatus === "BATIDO" ? (
-                        <div className="bg-emerald-500/15 border border-emerald-500/35 rounded-xl p-3 flex items-center gap-2.5">
-                          <CheckCircle2 className="size-5 text-emerald-400 shrink-0" />
-                          <div>
-                            <div className="text-xs font-extrabold text-emerald-300">
-                              Caixa Batido! Tudo em ordem
-                            </div>
-                            <div className="text-[11px] text-emerald-200/70">
-                              Diferença: R$ 0,00
-                            </div>
-                          </div>
-                        </div>
-                      ) : liveStatus === "QUEBRA" ? (
-                        <div className="bg-rose-500/15 border border-rose-500/35 rounded-xl p-3 flex items-center gap-2.5">
-                          <AlertTriangle className="size-5 text-rose-400 shrink-0" />
-                          <div>
-                            <div className="text-xs font-extrabold text-rose-300">
-                              Quebra de Caixa (Faltando)
-                            </div>
-                            <div className="text-sm font-black text-rose-400">
-                              -{formatBRL(Math.abs(liveDifference || 0))}
-                            </div>
-                          </div>
-                        </div>
+                  {/* Observação */}
+                  <div className="sm:col-span-4">
+                    <label className="text-[10px] font-bold text-white/55 uppercase block mb-1">
+                      Observação{" "}
+                      {liveStatus && liveStatus !== "BATIDO" ? (
+                        <span className="text-amber-400 normal-case">(obrigatória)</span>
                       ) : (
-                        <div className="bg-amber-500/15 border border-amber-500/35 rounded-xl p-3 flex items-center gap-2.5">
-                          <TrendingUp className="size-5 text-amber-400 shrink-0" />
-                          <div>
-                            <div className="text-xs font-extrabold text-amber-300">
-                              Sobra de Caixa (A mais)
-                            </div>
-                            <div className="text-sm font-black text-amber-300">
-                              +{formatBRL(Math.abs(liveDifference || 0))}
-                            </div>
-                          </div>
-                        </div>
+                        <span className="text-white/35 normal-case">(opcional)</span>
                       )}
-                    </div>
+                    </label>
+                    <input
+                      type="text"
+                      value={notesInput}
+                      onChange={(e) => setNotesInput(e.target.value)}
+                      placeholder="Motivo da quebra, sobra ou estoque..."
+                      className="w-full bg-black/60 border border-white/15 rounded-lg px-3 py-2 text-xs text-white placeholder:text-white/25 focus:outline-none focus:border-emerald-500/50"
+                    />
+                  </div>
 
-                    {formError && (
-                      <p className="text-[11px] font-semibold text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-lg px-3 py-2">
-                        {formError}
-                      </p>
-                    )}
-
-                    {successMessage && (
-                      <p className="text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-3 py-2">
-                        {successMessage}
-                      </p>
-                    )}
-
+                  {/* Botão Salvar */}
+                  <div className="sm:col-span-3">
                     <button
                       type="button"
                       disabled={isSaving || countedCashTotal === null}
                       onClick={handleRegisterClosing}
-                      className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-black transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/15"
+                      className="w-full py-2 px-3 rounded-lg text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed text-black transition-all cursor-pointer flex items-center justify-center gap-1.5"
                     >
                       {isSaving ? (
-                        <>
-                          <Loader2 className="size-4 animate-spin" />
-                          <span>Salvando...</span>
-                        </>
+                        <Loader2 className="size-4 animate-spin" />
                       ) : (
                         <>
-                          <ClipboardCheck className="size-4" />
-                          <span>Registrar Fechamento de Caixa</span>
+                          <ClipboardCheck className="size-3.5" />
+                          <span>Salvar</span>
                         </>
                       )}
                     </button>
                   </div>
+                </div>
+
+                {/* Feedback da diferença + aviso discreto */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                  <div>
+                    {liveStatus === "BATIDO" && (
+                      <span className="inline-flex items-center gap-1.5 font-bold text-emerald-400">
+                        <CheckCircle2 className="size-3.5" />
+                        Caixa batido (R$ 0,00)
+                      </span>
+                    )}
+                    {liveStatus === "QUEBRA" && (
+                      <span className="inline-flex items-center gap-1.5 font-bold text-rose-400">
+                        <AlertTriangle className="size-3.5" />
+                        Quebra de {formatBRL(Math.abs(liveDifference || 0))}
+                      </span>
+                    )}
+                    {liveStatus === "SOBRA" && (
+                      <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
+                        <TrendingUp className="size-3.5" />
+                        Sobra de +{formatBRL(Math.abs(liveDifference || 0))}
+                      </span>
+                    )}
+                    {formError && (
+                      <span className="text-rose-400 font-semibold ml-2">{formError}</span>
+                    )}
+                    {successMessage && (
+                      <span className="text-emerald-400 font-semibold">{successMessage}</span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-white/35">
+                    Apenas conferência • não altera o Caixa Real
+                  </span>
                 </div>
               </div>
             </>
           )}
 
           {/* ═══════════════════════════════════════════════════════════════════ */}
-          {/* ABA 2: HISTÓRICO DE FECHAMENTOS                                     */}
+          {/* ABA 2: HISTÓRICO DE FECHAMENTOS (MINIMALISTA)                       */}
           {/* ═══════════════════════════════════════════════════════════════════ */}
           {activeTab === "historico" && (
-            <div className="space-y-4">
-              {/* Resumo do Histórico */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-3.5">
-                  <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider block">
-                    Fechamentos
+            <div className="space-y-3">
+              {/* Barra única de resumo */}
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white/[0.025] border border-white/10 text-xs">
+                <div className="flex items-center gap-4 flex-wrap">
+                  <span className="text-white/55">
+                    Fechamentos: <strong className="text-white">{historyStats.total}</strong>
                   </span>
-                  <div className="text-xl font-black text-white mt-0.5">{historyStats.total}</div>
-                </div>
-                <div className="bg-emerald-500/[0.07] border border-emerald-500/25 rounded-2xl p-3.5">
-                  <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block">
-                    Dias Batidos
+                  <span className="text-white/55">
+                    Batidos: <strong className="text-emerald-400">{historyStats.batidos}</strong>
                   </span>
-                  <div className="text-xl font-black text-emerald-300 mt-0.5">
-                    {historyStats.batidos}
-                  </div>
-                </div>
-                <div className="bg-rose-500/[0.07] border border-rose-500/25 rounded-2xl p-3.5">
-                  <span className="text-[10px] font-bold text-rose-400 uppercase tracking-wider block">
-                    Quebra Acumulada
+                  <span className="text-white/55">
+                    Quebra total:{" "}
+                    <strong className="text-rose-400">
+                      -{formatBRL(historyStats.totalQuebra)}
+                    </strong>
                   </span>
-                  <div className="text-xl font-black text-rose-400 mt-0.5">
-                    -{formatBRL(historyStats.totalQuebra)}
-                  </div>
-                </div>
-                <div className="bg-amber-500/[0.07] border border-amber-500/25 rounded-2xl p-3.5">
-                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block">
-                    Sobra Acumulada
+                  <span className="text-white/55">
+                    Sobra total:{" "}
+                    <strong className="text-amber-300">
+                      +{formatBRL(historyStats.totalSobra)}
+                    </strong>
                   </span>
-                  <div className="text-xl font-black text-amber-300 mt-0.5">
-                    +{formatBRL(historyStats.totalSobra)}
-                  </div>
                 </div>
               </div>
 
               {loadingHistory ? (
-                <div className="py-12 flex items-center justify-center gap-2 text-xs text-white/50">
+                <div className="py-10 flex items-center justify-center gap-2 text-xs text-white/45">
                   <Loader2 className="size-4 animate-spin text-emerald-400" />
-                  <span>Carregando histórico de fechamentos...</span>
+                  <span>Carregando...</span>
                 </div>
               ) : closings.length === 0 ? (
-                <div className="bg-black/40 border border-white/10 rounded-2xl p-10 text-center space-y-2">
-                  <History className="size-8 text-white/25 mx-auto" />
-                  <p className="text-sm font-bold text-white/75">
-                    Nenhum fechamento registrado ainda
-                  </p>
-                  <p className="text-xs text-white/45">
-                    Faça a conferência na aba Fechamento para salvar o primeiro registro do caixa.
-                  </p>
+                <div className="py-10 text-center space-y-1.5 border border-white/10 rounded-xl bg-black/30">
+                  <History className="size-6 text-white/25 mx-auto" />
+                  <p className="text-xs font-bold text-white/65">Nenhum fechamento salvo ainda</p>
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="divide-y divide-white/10 border border-white/10 rounded-xl bg-black/30 overflow-hidden">
                   {closings.map((rec) => {
                     const closedTime = (() => {
                       try {
@@ -954,71 +852,59 @@ export function CashClosingModal({
                     })();
 
                     return (
-                      <div
-                        key={rec.id}
-                        className="bg-black/50 border border-white/10 hover:border-white/20 rounded-2xl p-4 space-y-3 transition-all"
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 flex-wrap">
-                            <span className="text-sm font-black text-white flex items-center gap-1.5">
-                              <Calendar className="size-3.5 text-emerald-400" />
-                              {rec.dateLabel}
-                            </span>
+                      <div key={rec.id} className="p-3.5 space-y-2 hover:bg-white/[0.02]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-black text-white">{rec.dateLabel}</span>
 
                             {rec.status === "BATIDO" && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
-                                <CheckCircle2 className="size-3" />
-                                Batido (R$ 0,00)
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                Batido
                               </span>
                             )}
                             {rec.status === "QUEBRA" && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-500/15 text-rose-300 border border-rose-500/35">
-                                <AlertTriangle className="size-3" />
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
                                 Quebra -{formatBRL(Math.abs(rec.difference))}
                               </span>
                             )}
                             {rec.status === "SOBRA" && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-500/15 text-amber-300 border border-amber-500/35">
-                                <TrendingUp className="size-3" />
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
                                 Sobra +{formatBRL(Math.abs(rec.difference))}
                               </span>
                             )}
 
-                            <span className="text-[10px] font-semibold text-white/45 bg-white/5 px-2 py-0.5 rounded-md">
-                              {rec.compareMode === "CAIXA_TOTAL"
-                                ? "Ref: Caixa Real Oficial"
-                                : "Ref: Vendas do Dia"}
+                            <span className="text-[11px] text-white/50">
+                              Esperado <strong className="text-white/80">{formatBRL(rec.referenceExpected)}</strong> → Conferido{" "}
+                              <strong className="text-white">{formatBRL(rec.countedCashTotal)}</strong>
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-2 self-end sm:self-auto">
-                            <span className="text-[11px] text-white/40">
-                              Fechado em {closedTime}
-                            </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-white/35">{closedTime}</span>
                             {confirmDeleteId === rec.id ? (
-                              <div className="inline-flex items-center gap-1.5">
+                              <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
                                   disabled={deletingId === rec.id}
                                   onClick={() => handleDeleteClosing(rec.id)}
-                                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-500 text-white hover:bg-rose-400 cursor-pointer"
+                                  className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500 text-white cursor-pointer"
                                 >
-                                  {deletingId === rec.id ? "..." : "Confirmar"}
+                                  {deletingId === rec.id ? "..." : "Excluir"}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-white/10 text-white/70 hover:text-white cursor-pointer"
+                                  className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/10 text-white/70 cursor-pointer"
                                 >
-                                  Cancelar
+                                  Não
                                 </button>
                               </div>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(rec.id)}
-                                className="p-1.5 rounded-lg text-white/35 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                                title="Excluir registro do histórico"
+                                className="p-1 rounded text-white/30 hover:text-rose-400 transition-colors cursor-pointer"
+                                title="Excluir"
                               >
                                 <Trash2 className="size-3.5" />
                               </button>
@@ -1026,72 +912,27 @@ export function CashClosingModal({
                           </div>
                         </div>
 
-                        {/* Números do fechamento */}
-                        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px] bg-white/[0.02] border border-white/5 rounded-xl p-2.5">
-                          <div>
-                            <span className="text-white/40 block text-[10px]">Esperado</span>
-                            <span className="font-bold text-white">
-                              {formatBRL(rec.referenceExpected)}
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-white/55">
+                          <span>Pix {formatBRL(rec.pixTotal)}</span>
+                          <span>· Dinheiro {formatBRL(rec.dinheiroTotal)}</span>
+                          {rec.cartaoTotal > 0 && <span>· Cartão {formatBRL(rec.cartaoTotal)}</span>}
+                          {rec.fiadoPendingTotal > 0 && (
+                            <span className="text-orange-300/80">
+                              · Fiado {formatBRL(rec.fiadoPendingTotal)}
                             </span>
-                          </div>
-                          <div>
-                            <span className="text-white/40 block text-[10px]">Conferido</span>
-                            <span className="font-bold text-white">
-                              {formatBRL(rec.countedCashTotal)}
+                          )}
+                          {rec.stockRemainingCount !== undefined && (
+                            <span className="text-emerald-400/85">
+                              · Estoque: {rec.stockHadBefore ?? "—"} → -{rec.stockSoldCount ?? rec.podsSold} → Sobraram{" "}
+                              <strong>{rec.stockRemainingCount}</strong>
                             </span>
-                          </div>
-                          <div>
-                            <span className="text-emerald-400/75 block text-[10px]">Pix</span>
-                            <span className="font-bold text-emerald-300">
-                              {formatBRL(rec.pixTotal)}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-amber-400/75 block text-[10px]">Dinheiro</span>
-                            <span className="font-bold text-amber-300">
-                              {formatBRL(rec.dinheiroTotal)}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-sky-400/75 block text-[10px]">Cartão</span>
-                            <span className="font-bold text-sky-300">
-                              {formatBRL(rec.cartaoTotal)}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-white/40 block text-[10px]">Vendas</span>
-                            <span className="font-bold text-white/85">
-                              {rec.ordersCount} ped · {rec.podsSold} un
-                            </span>
-                          </div>
+                          )}
                         </div>
 
-                        {/* Detalhe Pix + Dinheiro se preenchido separado */}
-                        {(rec.countedPix !== null && rec.countedPix !== undefined) ||
-                        (rec.countedDinheiro !== null && rec.countedDinheiro !== undefined) ? (
-                          <div className="text-[11px] text-white/50 flex items-center gap-3">
-                            <span>Conferência separada:</span>
-                            <span>
-                              Pix/Banco:{" "}
-                              <strong className="text-white/80">
-                                {formatBRL(rec.countedPix || 0)}
-                              </strong>
-                            </span>
-                            <span>
-                              Dinheiro:{" "}
-                              <strong className="text-white/80">
-                                {formatBRL(rec.countedDinheiro || 0)}
-                              </strong>
-                            </span>
-                          </div>
-                        ) : null}
-
-                        {/* Observação */}
                         {rec.notes && (
-                          <div className="bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2 text-xs text-white/80 flex items-start gap-2">
-                            <FileText className="size-3.5 text-white/45 shrink-0 mt-0.5" />
-                            <span className="leading-relaxed">{rec.notes}</span>
-                          </div>
+                          <p className="text-xs text-white/75 bg-white/[0.03] border border-white/8 rounded-lg px-2.5 py-1.5">
+                            {rec.notes}
+                          </p>
                         )}
                       </div>
                     );

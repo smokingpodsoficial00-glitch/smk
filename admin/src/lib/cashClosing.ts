@@ -1,9 +1,9 @@
 /**
- * Módulo de Fechamento de Caixa Diário & Histórico de Conferências (SMK System)
+ * Módulo de Fechamento de Caixa Diário & Conferência de Estoque (SMK System)
  *
  * IMPORTANTE:
  * - 100% ISOLADO do Caixa Real Oficial (não soma, não subtrai e não altera o saldo oficial).
- * - Serve exclusivamente para conferência diária, registro de quebras/sobras e histórico organizacional.
+ * - Serve exclusivamente para conferência diária de caixa + estoque e histórico organizacional.
  * - Persistido no Supabase sob chave de sistema __SYSTEM_SMK_CASH_CLOSINGS__ (já filtrada em
  *   todos os relatórios financeiros, CRM, Kanban e KPIs) com espelho em localStorage.
  */
@@ -40,9 +40,27 @@ export interface DailyCashSaleRow {
   shippingFee: number;
   isNational: boolean;
   totalCharged: number;
-  expectedInCash: number; // Valor que efetivamente entra no caixa da loja (sem frete local de motoboy e sem saldo em aberto de fiado)
+  expectedInCash: number;
   isFiadoPending: boolean;
   fiadoUpfrontPaid: number;
+}
+
+export interface DailySoldFlavorRow {
+  key: string;
+  brand: string;
+  model: string;
+  flavor: string;
+  qtySold: number;
+  remainingStock: number | null; // Estoque restante desse sabor ao fim do dia selecionado
+  hadBefore: number | null; // Estoque desse sabor antes das vendas do dia
+}
+
+export interface DailyStockSummary {
+  hadBefore: number; // Quantas peças tinha antes do dia
+  soldCount: number; // Quantas peças saíram nas vendas do dia
+  restockedCount: number; // Quantas peças entraram por recompra no dia
+  remainingCount: number; // Quantas peças sobraram no estoque ao fim do dia
+  soldFlavors: DailySoldFlavorRow[];
 }
 
 export interface DailyCashSummary {
@@ -62,11 +80,12 @@ export interface DailyCashSummary {
   fiadoPendingTotal: number;
   fiadoPendingCount: number;
   localShippingTotal: number;
-  expectedSalesCashTotal: number; // Pix + Dinheiro + Cartão + Outro (liquidez gerada nas vendas do dia)
+  expectedSalesCashTotal: number;
   dayRepurchasesTotal: number;
   dayExpensesTotal: number;
-  netDayMovement: number; // expectedSalesCashTotal - dayRepurchasesTotal - dayExpensesTotal
+  netDayMovement: number;
   officialRealCashSnapshot: number;
+  stock: DailyStockSummary;
 }
 
 export interface CashClosingRecord {
@@ -92,9 +111,14 @@ export interface CashClosingRecord {
   countedCashTotal: number;
   countedPix?: number | null;
   countedDinheiro?: number | null;
-  difference: number; // countedCashTotal - referenceExpected (< 0 quebra, > 0 sobra, === 0 batido)
+  difference: number;
   status: CashClosingStatus;
   notes: string;
+  // Snapshot de estoque no fechamento
+  stockHadBefore?: number;
+  stockSoldCount?: number;
+  stockRemainingCount?: number;
+  soldFlavorsSummary?: string[];
 }
 
 export function getTodaySaoPauloDateKey(): string {
@@ -123,6 +147,19 @@ function getOrderDateKeySP(rawDate?: string | null): { dateKey: string; timeStr:
   return { dateKey, timeStr };
 }
 
+function normalizeStr(val?: string | null): string {
+  return String(val || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function buildFlavorMatchKey(brand?: string | null, model?: string | null, flavor?: string | null): string {
+  return `${normalizeStr(brand)}|${normalizeStr(model)}|${normalizeStr(flavor)}`;
+}
+
 function classifyPaymentBucket(order: any): {
   bucket: CashPaymentBucket;
   label: string;
@@ -133,7 +170,7 @@ function classifyPaymentBucket(order: any): {
     const info = extractFiadoInfo(order);
     return {
       bucket: "FIADO_PENDENTE",
-      label: info.upfrontPaid > 0 ? "FIADO (C/ ENTRADA)" : "FIADO",
+      label: info.upfrontPaid > 0 ? "FIADO (ENTRADA)" : "FIADO",
       isFiadoPending: true,
       fiadoUpfrontPaid: Number((info.upfrontPaid || 0).toFixed(2)),
     };
@@ -141,17 +178,16 @@ function classifyPaymentBucket(order: any): {
 
   const display = getOrderDisplayPaymentMethod(order).toUpperCase();
 
-  // Caso fosse fiado já pago: classificar pelo método em que foi quitado
   if (isOrderFiado(order)) {
     const info = extractFiadoInfo(order);
     const paidM = (info.paidMethod || "PIX").toUpperCase();
     if (paidM.includes("DINHEIRO") || paidM.includes("ESPÉCIE") || paidM.includes("ESPECIE")) {
-      return { bucket: "DINHEIRO", label: "FIADO (DINHEIRO)", isFiadoPending: false, fiadoUpfrontPaid: 0 };
+      return { bucket: "DINHEIRO", label: "FIADO · DINHEIRO", isFiadoPending: false, fiadoUpfrontPaid: 0 };
     }
     if (paidM.includes("CART") || paidM.includes("CRED") || paidM.includes("DEB")) {
-      return { bucket: "CARTAO", label: "FIADO (CARTÃO)", isFiadoPending: false, fiadoUpfrontPaid: 0 };
+      return { bucket: "CARTAO", label: "FIADO · CARTÃO", isFiadoPending: false, fiadoUpfrontPaid: 0 };
     }
-    return { bucket: "PIX", label: "FIADO (PIX)", isFiadoPending: false, fiadoUpfrontPaid: 0 };
+    return { bucket: "PIX", label: "FIADO · PIX", isFiadoPending: false, fiadoUpfrontPaid: 0 };
   }
 
   if (display.includes("DINHEIRO") || display.includes("CASH") || display.includes("ESPÉCIE") || display.includes("ESPECIE")) {
@@ -214,20 +250,94 @@ function summarizeOrderItems(order: any): { summary: string; podsCount: number; 
   };
 }
 
+function parseRepurchaseMetaItems(repurchase: any): Array<{ brand: string; model: string; flavor: string; qty: number }> {
+  if (Array.isArray(repurchase?.meta?.items)) {
+    return repurchase.meta.items.map((it: any) => ({
+      brand: String(it?.brand || ""),
+      model: String(it?.model || it?.name || ""),
+      flavor: String(it?.flavor || ""),
+      qty: Number(it?.qty ?? it?.quantity) || 0,
+    }));
+  }
+  const notes = String(repurchase?.notes || "");
+  const marker = "|||SMK_META:";
+  const idx = notes.indexOf(marker);
+  if (idx !== -1) {
+    try {
+      const parsed = JSON.parse(notes.slice(idx + marker.length));
+      if (Array.isArray(parsed?.items)) {
+        return parsed.items.map((it: any) => ({
+          brand: String(it?.brand || ""),
+          model: String(it?.model || it?.name || ""),
+          flavor: String(it?.flavor || ""),
+          qty: Number(it?.qty ?? it?.quantity) || 0,
+        }));
+      }
+    } catch {
+      // ignore invalid meta
+    }
+  }
+  return [];
+}
+
 /**
- * Monta o resumo completo de vendas e movimentações de caixa de um dia específico (fuso America/Sao_Paulo).
+ * Monta o resumo completo de caixa + conferência de estoque de um dia específico (America/Sao_Paulo).
  */
 export function buildDailyCashSummary(params: {
   dateKey: string;
   orders: any[];
+  products?: any[];
   repurchases?: any[];
   partnerTransactions?: any[];
   officialRealCash: number;
 }): DailyCashSummary {
-  const { dateKey, orders = [], repurchases = [], partnerTransactions = [], officialRealCash = 0 } = params;
+  const {
+    dateKey,
+    orders = [],
+    products = [],
+    repurchases = [],
+    partnerTransactions = [],
+    officialRealCash = 0,
+  } = params;
 
+  // ── 1. Estoque Atual (base para conferência física) ──
+  let currentTotalStock = 0;
+  const stockByProductId = new Map<string, number>();
+  const stockByFlavorKey = new Map<string, number>();
+
+  for (const p of products || []) {
+    if (!p) continue;
+    const isActive = p.is_active !== false;
+    const isConfig = p.brand === "__STORE_CONFIG__" || normalizeStr(p.flavor) === "padrao";
+    if (!isActive || isConfig) continue;
+
+    const st = Math.max(0, Number(p.stock) || 0);
+    currentTotalStock += st;
+
+    if (p.id) {
+      stockByProductId.set(String(p.id), st);
+    }
+    const fKey = buildFlavorMatchKey(p.brand, p.name, p.flavor);
+    stockByFlavorKey.set(fKey, (stockByFlavorKey.get(fKey) || 0) + st);
+  }
+
+  // ── 2. Processar pedidos do dia + vendas posteriores ao dateKey (para reconstruir estoque de dias passados) ──
   const sales: DailyCashSaleRow[] = [];
   let totalPodsSold = 0;
+  let soldAfterDateTotal = 0;
+  const soldAfterByFlavorKey = new Map<string, number>();
+  const soldOnDayMap = new Map<
+    string,
+    {
+      key: string;
+      brand: string;
+      model: string;
+      flavor: string;
+      productId?: string;
+      qtySold: number;
+    }
+  >();
+
   let pixTotal = 0;
   let pixCount = 0;
   let dinheiroTotal = 0;
@@ -255,12 +365,56 @@ export function buildDailyCashSummary(params: {
 
     const rawDate = order.created_at || order.date;
     const sp = getOrderDateKeySP(rawDate);
-    if (!sp || sp.dateKey !== dateKey) continue;
+    if (!sp) continue;
+
+    // Vendas posteriores ao dia selecionado (usadas para reconstruir estoque exato de dias anteriores)
+    if (sp.dateKey > dateKey) {
+      const items = Array.isArray(order.items) ? order.items : [];
+      if (items.length === 0) {
+        soldAfterDateTotal += 1;
+      } else {
+        for (const it of items) {
+          const qty = Number(it?.quantity) || 1;
+          soldAfterDateTotal += qty;
+          const fk = buildFlavorMatchKey(it?.brand, it?.name, it?.flavor);
+          soldAfterByFlavorKey.set(fk, (soldAfterByFlavorKey.get(fk) || 0) + qty);
+        }
+      }
+      continue;
+    }
+
+    if (sp.dateKey !== dateKey) continue;
 
     const isNational = isOrderNational(order);
     const shippingFee = Number((parseFloat(order.shipping_fee || 0) || 0).toFixed(2));
     const { summary, podsCount, prodRevenue } = summarizeOrderItems(order);
     const { bucket, label, isFiadoPending, fiadoUpfrontPaid } = classifyPaymentBucket(order);
+
+    // Agrupar sabores que saíram no dia
+    const items = Array.isArray(order.items) ? order.items : [];
+    for (const it of items) {
+      const qty = Number(it?.quantity) || 1;
+      const brand = String(it?.brand || "").trim();
+      const model = String(it?.name || it?.product_name || "Produto").trim();
+      const flavor = String(it?.flavor || "Padrão").trim();
+      const fk = buildFlavorMatchKey(brand, model, flavor);
+      const existing = soldOnDayMap.get(fk);
+      if (existing) {
+        existing.qtySold += qty;
+        if (!existing.productId && (it?.product_id || it?.id)) {
+          existing.productId = String(it.product_id || it.id);
+        }
+      } else {
+        soldOnDayMap.set(fk, {
+          key: fk,
+          brand,
+          model,
+          flavor,
+          productId: it?.product_id || it?.id ? String(it.product_id || it.id) : undefined,
+          qtySold: qty,
+        });
+      }
+    }
 
     let nationalShippingProfit = 0;
     if (isNational) {
@@ -283,7 +437,6 @@ export function buildDailyCashSummary(params: {
       fiadoPendingTotal += Number((fiadoInfo.amountOwed || 0).toFixed(2));
       expectedInCash = fiadoUpfrontPaid;
       if (fiadoUpfrontPaid > 0) {
-        // Entradas de fiado normalmente entram em Pix na loja
         pixTotal += fiadoUpfrontPaid;
         expectedSalesCashTotal += fiadoUpfrontPaid;
       }
@@ -328,21 +481,90 @@ export function buildDailyCashSummary(params: {
     });
   }
 
-  // Ordenar vendas cronologicamente (mais recente primeiro)
   sales.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  // Saídas do dia (Recompras + Despesas/Saques registrados na data selecionada)
+  // ── 3. Recompras do dia e posteriores ao dateKey ──
   let dayRepurchasesTotal = 0;
+  let restockedOnDayTotal = 0;
+  let restockedAfterDateTotal = 0;
+  const restockedOnDayByFlavor = new Map<string, number>();
+  const restockedAfterByFlavor = new Map<string, number>();
+
   for (const r of repurchases) {
     if (!r) continue;
     const rawDate = r.purchase_date || r.created_at;
     const sp = getOrderDateKeySP(rawDate);
-    if (!sp || sp.dateKey !== dateKey) continue;
-    const prodAmt = parseFloat(r.stock_purchase_amount || 0) || 0;
-    const freightAmt = parseFloat(r.freight_amount || 0) || 0;
-    dayRepurchasesTotal += prodAmt + freightAmt;
+    if (!sp) continue;
+
+    const metaItems = parseRepurchaseMetaItems(r);
+    const totalQtyInRep = metaItems.reduce((s, it) => s + (it.qty || 0), 0);
+
+    if (sp.dateKey > dateKey) {
+      restockedAfterDateTotal += totalQtyInRep;
+      for (const it of metaItems) {
+        const fk = buildFlavorMatchKey(it.brand, it.model, it.flavor);
+        restockedAfterByFlavor.set(fk, (restockedAfterByFlavor.get(fk) || 0) + (it.qty || 0));
+      }
+      continue;
+    }
+
+    if (sp.dateKey === dateKey) {
+      const prodAmt = parseFloat(r.stock_purchase_amount || 0) || 0;
+      const freightAmt = parseFloat(r.freight_amount || 0) || 0;
+      dayRepurchasesTotal += prodAmt + freightAmt;
+      restockedOnDayTotal += totalQtyInRep;
+      for (const it of metaItems) {
+        const fk = buildFlavorMatchKey(it.brand, it.model, it.flavor);
+        restockedOnDayByFlavor.set(fk, (restockedOnDayByFlavor.get(fk) || 0) + (it.qty || 0));
+      }
+    }
   }
 
+  // Reconstrução exata do estoque ao fim do dia e antes do dia
+  const remainingCount = Math.max(0, currentTotalStock + soldAfterDateTotal - restockedAfterDateTotal);
+  const hadBefore = Math.max(0, remainingCount + totalPodsSold - restockedOnDayTotal);
+
+  const soldFlavors: DailySoldFlavorRow[] = Array.from(soldOnDayMap.values())
+    .map((entry) => {
+      let currentFlavorStock: number | null = null;
+      if (stockByFlavorKey.has(entry.key)) {
+        currentFlavorStock = stockByFlavorKey.get(entry.key)!;
+      } else if (entry.productId && stockByProductId.has(entry.productId)) {
+        currentFlavorStock = stockByProductId.get(entry.productId)!;
+      }
+
+      if (currentFlavorStock === null) {
+        return {
+          key: entry.key,
+          brand: entry.brand,
+          model: entry.model,
+          flavor: entry.flavor,
+          qtySold: entry.qtySold,
+          remainingStock: null,
+          hadBefore: null,
+        };
+      }
+
+      const soldAfterFlavor = soldAfterByFlavorKey.get(entry.key) || 0;
+      const restockedAfterFlavor = restockedAfterByFlavor.get(entry.key) || 0;
+      const restockedDayFlavor = restockedOnDayByFlavor.get(entry.key) || 0;
+
+      const rem = Math.max(0, currentFlavorStock + soldAfterFlavor - restockedAfterFlavor);
+      const before = Math.max(0, rem + entry.qtySold - restockedDayFlavor);
+
+      return {
+        key: entry.key,
+        brand: entry.brand,
+        model: entry.model,
+        flavor: entry.flavor,
+        qtySold: entry.qtySold,
+        remainingStock: rem,
+        hadBefore: before,
+      };
+    })
+    .sort((a, b) => b.qtySold - a.qtySold || a.model.localeCompare(b.model));
+
+  // ── 4. Saídas operacionais do dia ──
   let dayExpensesTotal = 0;
   for (const tx of partnerTransactions) {
     if (!tx) continue;
@@ -389,6 +611,13 @@ export function buildDailyCashSummary(params: {
     dayExpensesTotal: roundedExp,
     netDayMovement: Number((roundedExpected - roundedRep - roundedExp).toFixed(2)),
     officialRealCashSnapshot: Number((officialRealCash || 0).toFixed(2)),
+    stock: {
+      hadBefore,
+      soldCount: totalPodsSold,
+      restockedCount: restockedOnDayTotal,
+      remainingCount,
+      soldFlavors,
+    },
   };
 }
 
@@ -429,7 +658,6 @@ export async function fetchCashClosings(companyId?: string): Promise<CashClosing
       return records;
     }
 
-    // Fallback para registros legados da Smoking Pods sem company_id preenchido
     if (!error && (!data || data.length === 0) && targetCompanyId === DEFAULT_COMPANY_ID) {
       const { data: legacyData } = await supabase
         .from("smoking_orders")

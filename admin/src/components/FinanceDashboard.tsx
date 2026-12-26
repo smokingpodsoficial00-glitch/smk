@@ -6527,6 +6527,7 @@ export default function FinanceDashboard({
         companyId={targetCompanyId}
         operatorName={user?.email || "Admin"}
         orders={allValidOrders}
+        products={financeProductsList}
         repurchases={repurchases}
         partnerTransactions={partnerTransactions}
         officialRealCash={realCash}
