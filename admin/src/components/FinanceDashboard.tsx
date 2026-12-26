@@ -1431,7 +1431,7 @@ export default function FinanceDashboard({
             .neq("delivery_status", "CANCELADO"),
           supabase
             .from("smoking_products")
-            .select("id, brand, name, stock, price, cost_price")
+            .select("id, brand, name, flavor, stock, price, cost_price")
             .eq("company_id", targetCompanyId)
             .eq("is_active", true),
           supabase
