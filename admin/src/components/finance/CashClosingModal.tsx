@@ -2,23 +2,21 @@ import { useState, useMemo, useEffect } from "react";
 import {
   X,
   ClipboardCheck,
-  History,
   CheckCircle2,
   AlertTriangle,
   TrendingUp,
-  Trash2,
   Loader2,
   Box,
   Plus,
   Search,
   ArrowRight,
+  History,
 } from "lucide-react";
 import { formatBRL } from "@/lib/cart";
 import {
   buildContinuousCashSummary,
   fetchCashClosings,
   saveCashClosingRecord,
-  deleteCashClosingRecord,
   type CashClosingRecord,
   type CashClosingCompareMode,
   type CashPaymentBucket,
@@ -34,7 +32,9 @@ interface CashClosingModalProps {
   repurchases: any[];
   partnerTransactions: any[];
   officialRealCash: number;
+  initialClosings?: CashClosingRecord[];
   onOpenRegisterSale?: () => void;
+  onOpenHistoryTab?: () => void;
   onClosingsChanged?: (records: CashClosingRecord[]) => void;
 }
 
@@ -48,10 +48,12 @@ export function CashClosingModal({
   repurchases,
   partnerTransactions,
   officialRealCash,
+  initialClosings,
   onOpenRegisterSale,
+  onOpenHistoryTab,
   onClosingsChanged,
 }: CashClosingModalProps) {
-  const [activeTab, setActiveTab] = useState<"fechamento" | "estoque" | "historico">("fechamento");
+  const [activeTab, setActiveTab] = useState<"fechamento" | "estoque">("fechamento");
   const [paymentFilter, setPaymentFilter] = useState<"ALL" | CashPaymentBucket>("ALL");
   const [stockSearch, setStockSearch] = useState("");
 
@@ -63,25 +65,23 @@ export function CashClosingModal({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Histórico (closings[0] = último fechamento, ponto de partida automático do atual)
-  const [closings, setClosings] = useState<CashClosingRecord[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [closings, setClosings] = useState<CashClosingRecord[]>(initialClosings || []);
+
+  useEffect(() => {
+    if (initialClosings) setClosings(initialClosings);
+  }, [initialClosings]);
 
   useEffect(() => {
     if (!isOpen) return;
+    setActiveTab("fechamento");
     setPaymentFilter("ALL");
     setStockSearch("");
     setFormError(null);
     setSuccessMessage(null);
-    setLoadingHistory(true);
-    fetchCashClosings(companyId)
-      .then((records) => {
-        setClosings(records);
-        onClosingsChanged?.(records);
-      })
-      .finally(() => setLoadingHistory(false));
+    fetchCashClosings(companyId).then((records) => {
+      setClosings(records);
+      onClosingsChanged?.(records);
+    });
   }, [isOpen, companyId]);
 
   const lastClosing = closings.length > 0 ? closings[0] : null;
@@ -117,7 +117,6 @@ export function CashClosingModal({
     [filteredDayGroups]
   );
 
-  // Filtro da tela de visualização do Estoque Disponível
   const filteredStockGroups = useMemo(() => {
     const q = stockSearch.trim().toLowerCase();
     if (!q) return summary.stock.availableStockGroups;
@@ -191,7 +190,13 @@ export function CashClosingModal({
       setIsSaving(true);
       const flavorsSummary = summary.stock.soldFlavors.map((f) => {
         const name = [f.brand, f.model].filter(Boolean).join(" ").trim();
-        return `${f.qtySold}x ${name} (${f.flavor})`;
+        const restLabel =
+          f.remainingStock === 0
+            ? " (Zerou)"
+            : f.remainingStock !== null
+            ? ` (Restam ${f.remainingStock})`
+            : "";
+        return `${f.qtySold}x ${name} — ${f.flavor}${restLabel}`;
       });
 
       const dayBreakdown = summary.dayGroups.map((g) => ({
@@ -203,6 +208,23 @@ export function CashClosingModal({
         cashTotal: g.cashTotal,
       }));
 
+      const salesSnapshot = summary.sales.map((s) => ({
+        id: s.id,
+        dateKey: s.dateKey,
+        dateShort: s.dateShort,
+        timeStr: s.timeStr,
+        clientName: s.clientName,
+        itemsSummary: s.itemsSummary,
+        podsCount: s.podsCount,
+        paymentMethodLabel: s.paymentMethodLabel,
+        expectedInCash: s.expectedInCash,
+        totalCharged: s.totalCharged,
+        shippingFee: s.shippingFee,
+        isNational: s.isNational,
+        isFiadoPending: s.isFiadoPending,
+        fiadoUpfrontPaid: s.fiadoUpfrontPaid,
+      }));
+
       const res = await saveCashClosingRecord(
         {
           companyId: companyId || "",
@@ -210,6 +232,7 @@ export function CashClosingModal({
           dateLabel: summary.dateLabel,
           periodStartAt: summary.periodStartAt,
           dayBreakdown,
+          salesSnapshot,
           closedBy: operatorName || "Admin",
           ordersCount: summary.totalOrdersCount,
           podsSold: summary.totalPodsSold,
@@ -242,27 +265,16 @@ export function CashClosingModal({
       onClosingsChanged?.(res.records);
       setCountedTotalInput("");
       setNotesInput("");
-      setSuccessMessage("Caixa fechado! Novas vendas entram no próximo fechamento.");
+      setSuccessMessage("Fechamento salvo no Histórico de Caixa!");
       setTimeout(() => {
         setSuccessMessage(null);
-        setActiveTab("historico");
-      }, 800);
+        onClose();
+        onOpenHistoryTab?.();
+      }, 700);
     } catch (err: any) {
       setFormError(err?.message || "Erro ao salvar fechamento.");
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleDeleteClosing = async (id: string) => {
-    try {
-      setDeletingId(id);
-      const res = await deleteCashClosingRecord(id, companyId);
-      setClosings(res.records);
-      onClosingsChanged?.(res.records);
-      setConfirmDeleteId(null);
-    } finally {
-      setDeletingId(null);
     }
   };
 
@@ -308,56 +320,55 @@ export function CashClosingModal({
           </div>
         </div>
 
-        {/* ━━━ ABAS NO PADRÃO FINANCEIRO SMK ━━━ */}
-        <div className="px-5 sm:px-6 pt-3.5 pb-2 border-b border-white/5 flex items-center gap-2 shrink-0 bg-[#0a0a0c]">
-          <button
-            type="button"
-            onClick={() => setActiveTab("fechamento")}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activeTab === "fechamento"
-                ? "bg-emerald-500 text-black"
-                : "bg-[#0e0e10] text-white/60 hover:text-white border border-white/10"
-            }`}
-          >
-            <ClipboardCheck className="size-3.5" />
-            <span>Fechamento</span>
-          </button>
+        {/* ━━━ ABAS DO MODAL (FECHAMENTO + ESTOQUE) ━━━ */}
+        <div className="px-5 sm:px-6 pt-3.5 pb-2 border-b border-white/5 flex items-center justify-between gap-2 shrink-0 bg-[#0a0a0c]">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("fechamento")}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                activeTab === "fechamento"
+                  ? "bg-emerald-500 text-black"
+                  : "bg-[#0e0e10] text-white/60 hover:text-white border border-white/10"
+              }`}
+            >
+              <ClipboardCheck className="size-3.5" />
+              <span>Fechamento</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("estoque")}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activeTab === "estoque"
-                ? "bg-emerald-500 text-black"
-                : "bg-[#0e0e10] text-white/60 hover:text-white border border-white/10"
-            }`}
-          >
-            <Box className="size-3.5" />
-            <span>Estoque ({summary.stock.remainingCount})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("estoque")}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                activeTab === "estoque"
+                  ? "bg-emerald-500 text-black"
+                  : "bg-[#0e0e10] text-white/60 hover:text-white border border-white/10"
+              }`}
+            >
+              <Box className="size-3.5" />
+              <span>Estoque ({summary.stock.remainingCount})</span>
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("historico")}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activeTab === "historico"
-                ? "bg-emerald-500 text-black"
-                : "bg-[#0e0e10] text-white/60 hover:text-white border border-white/10"
-            }`}
-          >
-            <History className="size-3.5" />
-            <span>Histórico{closings.length > 0 ? ` (${closings.length})` : ""}</span>
-          </button>
+          {onOpenHistoryTab && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenHistoryTab();
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/55 hover:text-emerald-400 transition-colors cursor-pointer"
+            >
+              <History className="size-3.5" />
+              <span>Histórico ({closings.length})</span>
+            </button>
+          )}
         </div>
 
         {/* ━━━ CONTEÚDO ━━━ */}
         <div className="flex-1 overflow-y-auto custom-scrollbar p-5 sm:p-6 space-y-5">
-          {/* ═══════════════════════════════════════════════════════════════════ */}
-          {/* ABA 1: FECHAMENTO                                                   */}
-          {/* ═══════════════════════════════════════════════════════════════════ */}
           {activeTab === "fechamento" && (
             <>
-              {/* Resumo por dia (quando acumula mais de 1 dia ou pós-fechamento) */}
               {summary.dayGroups.length > 0 &&
                 (summary.dayGroups.length > 1 || summary.hasPreviousClosing) && (
                   <div className="flex flex-wrap items-center gap-2 text-xs text-white/60">
@@ -460,7 +471,6 @@ export function CashClosingModal({
 
               {/* 2 Colunas Limpas: Vendas + Estoque */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {/* Vendas do Período */}
                 <div className="bg-[#0e0e10] border border-white/10 rounded-2xl flex flex-col overflow-hidden">
                   <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
                     <span className="text-xs font-bold text-white/75 uppercase tracking-wider">
@@ -543,7 +553,6 @@ export function CashClosingModal({
                   )}
                 </div>
 
-                {/* Estoque do Período */}
                 <div className="bg-[#0e0e10] border border-white/10 rounded-2xl flex flex-col overflow-hidden">
                   <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
                     <span className="text-xs font-bold text-white/75 uppercase tracking-wider">
@@ -559,7 +568,6 @@ export function CashClosingModal({
                     </button>
                   </div>
 
-                  {/* Tinha / Saíram / Sobraram */}
                   <div className="grid grid-cols-3 divide-x divide-white/10 border-b border-white/10">
                     <div className="p-3 text-center">
                       <span className="text-[10px] font-bold uppercase text-white/45 block">
@@ -591,7 +599,6 @@ export function CashClosingModal({
                     </button>
                   </div>
 
-                  {/* Sabores que saíram */}
                   {summary.stock.soldFlavors.length === 0 ? (
                     <div className="p-6 text-center text-xs text-white/40">
                       Nenhum pod saiu neste período.
@@ -754,12 +761,8 @@ export function CashClosingModal({
             </>
           )}
 
-          {/* ═══════════════════════════════════════════════════════════════════ */}
-          {/* ABA 2: VISUALIZAÇÃO LIMPA DO ESTOQUE DISPONÍVEL                     */}
-          {/* ═══════════════════════════════════════════════════════════════════ */}
           {activeTab === "estoque" && (
             <div className="space-y-4">
-              {/* Topo simples: Números + Busca */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-4 text-xs text-white/60">
                   <span>
@@ -788,7 +791,6 @@ export function CashClosingModal({
                 </div>
               </div>
 
-              {/* Destaque limpo dos sabores que saíram no período */}
               {summary.stock.soldFlavors.length > 0 && !stockSearch.trim() && (
                 <div className="bg-[#0e0e10] border border-rose-500/25 rounded-2xl p-4 space-y-2.5">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-rose-400 block">
@@ -818,7 +820,6 @@ export function CashClosingModal({
                 </div>
               )}
 
-              {/* Grade limpa de visualização do Estoque Disponível */}
               {filteredStockGroups.length === 0 ? (
                 <div className="py-12 text-center bg-[#0e0e10] border border-white/10 rounded-2xl text-xs text-white/40">
                   Nenhum modelo encontrado em estoque.
@@ -879,126 +880,6 @@ export function CashClosingModal({
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
-          )}
-
-          {/* ═══════════════════════════════════════════════════════════════════ */}
-          {/* ABA 3: HISTÓRICO                                                    */}
-          {/* ═══════════════════════════════════════════════════════════════════ */}
-          {activeTab === "historico" && (
-            <div className="space-y-3">
-              {loadingHistory ? (
-                <div className="py-12 flex items-center justify-center gap-2 text-xs text-white/45">
-                  <Loader2 className="size-4 animate-spin text-emerald-400" />
-                  <span>Carregando histórico...</span>
-                </div>
-              ) : closings.length === 0 ? (
-                <div className="py-12 text-center bg-[#0e0e10] border border-white/10 rounded-2xl text-xs text-white/45">
-                  Nenhum fechamento registrado ainda.
-                </div>
-              ) : (
-                closings.map((rec) => (
-                  <div
-                    key={rec.id}
-                    className="bg-[#0e0e10] border border-white/10 rounded-2xl p-4 space-y-2.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="text-xs font-bold text-white">
-                          {rec.periodLabel || rec.dateLabel}
-                        </span>
-
-                        {rec.status === "BATIDO" && (
-                          <span className="text-[11px] font-bold text-emerald-400">
-                            Batido (R$ 0,00)
-                          </span>
-                        )}
-                        {rec.status === "QUEBRA" && (
-                          <span className="text-[11px] font-bold text-rose-400">
-                            Quebra -{formatBRL(Math.abs(rec.difference))}
-                          </span>
-                        )}
-                        {rec.status === "SOBRA" && (
-                          <span className="text-[11px] font-bold text-amber-300">
-                            Sobra +{formatBRL(Math.abs(rec.difference))}
-                          </span>
-                        )}
-
-                        <span className="text-xs text-white/45">
-                          Esperado {formatBRL(rec.referenceExpected)} → Conferido{" "}
-                          <strong className="text-white">{formatBRL(rec.countedCashTotal)}</strong>
-                        </span>
-                      </div>
-
-                      <div>
-                        {confirmDeleteId === rec.id ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={deletingId === rec.id}
-                              onClick={() => handleDeleteClosing(rec.id)}
-                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-500 text-white cursor-pointer"
-                            >
-                              {deletingId === rec.id ? "..." : "Excluir"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/10 text-white/75 cursor-pointer"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(rec.id)}
-                            className="p-1.5 rounded-lg text-white/30 hover:text-rose-400 transition-colors cursor-pointer"
-                            title="Excluir"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {rec.dayBreakdown && rec.dayBreakdown.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-white/60">
-                        {rec.dayBreakdown.map((d) => (
-                          <span key={d.dateKey}>
-                            <strong className="text-white">
-                              {d.dateLabel}
-                              {d.subtitle ? ` (${d.subtitle})` : ""}
-                            </strong>
-                            : {d.ordersCount} {d.ordersCount === 1 ? "venda" : "vendas"} ·{" "}
-                            {formatBRL(d.cashTotal)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/55">
-                      <span>Pix {formatBRL(rec.pixTotal)}</span>
-                      <span>Dinheiro {formatBRL(rec.dinheiroTotal)}</span>
-                      {rec.cartaoTotal > 0 && <span>Cartão {formatBRL(rec.cartaoTotal)}</span>}
-                      {rec.fiadoPendingTotal > 0 && (
-                        <span>Fiado {formatBRL(rec.fiadoPendingTotal)}</span>
-                      )}
-                      {rec.stockRemainingCount !== undefined && (
-                        <span className="text-emerald-400">
-                          Estoque: {rec.stockHadBefore ?? "—"} → -{rec.stockSoldCount ?? rec.podsSold} → Sobraram {rec.stockRemainingCount} un
-                        </span>
-                      )}
-                    </div>
-
-                    {rec.notes && (
-                      <p className="text-xs text-white/75 bg-black/40 border border-white/10 rounded-xl px-3 py-2">
-                        {rec.notes}
-                      </p>
-                    )}
-                  </div>
-                ))
               )}
             </div>
           )}

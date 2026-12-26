@@ -94,6 +94,8 @@ import {
 } from "../lib/stockRepurchases";
 import { RepurchaseComparisonModal } from "./finance/RepurchaseComparisonModal";
 import { CashClosingModal } from "./finance/CashClosingModal";
+import { CashClosingHistoryTab } from "./finance/CashClosingHistoryTab";
+import { fetchCashClosings, type CashClosingRecord } from "@/lib/cashClosing";
 import { RegisterStockModal } from "./stock/RegisterStockModal";
 import {
   calculateUnifiedFinancials,
@@ -1251,6 +1253,24 @@ export default function FinanceDashboard({
   // Fechamento de Caixa Diário & Histórico (Isolado do Caixa Real Oficial)
   const [isCashClosingModalOpen, setIsCashClosingModalOpen] = useState(false);
   const [isCashClosingSaleModalOpen, setIsCashClosingSaleModalOpen] = useState(false);
+  const [cashClosings, setCashClosings] = useState<CashClosingRecord[]>([]);
+  const [loadingCashClosings, setLoadingCashClosings] = useState(false);
+
+  useEffect(() => {
+    if (!company?.id) return;
+    let active = true;
+    setLoadingCashClosings(true);
+    fetchCashClosings(company.id)
+      .then((records) => {
+        if (active) setCashClosings(records);
+      })
+      .finally(() => {
+        if (active) setLoadingCashClosings(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [company?.id]);
 
   // Metas Semanais (4 Semanas do Ciclo 14 -> 13)
   const [weeklyGoalsConfig, setWeeklyGoalsConfig] = useState<WeeklyGoalsConfig>(() =>
@@ -1259,7 +1279,7 @@ export default function FinanceDashboard({
   const [isWeeklyGoalsModalOpen, setIsWeeklyGoalsModalOpen] = useState(false);
 
   // ── Módulo Ativo dos Módulos Financeiros Integrados SMK ──
-  const [mainTab, setMainTab] = useState<"visao-geral" | "24h" | "patrimonio" | "socios" | "faturamento">(() => {
+  const [mainTab, setMainTab] = useState<"visao-geral" | "24h" | "patrimonio" | "socios" | "faturamento" | "fechamentos">(() => {
     if (initialTab === "24h") return "24h";
     if (initialTab === "socios" || initialTab === "pro-labore") return "socios";
     if (initialTab === "patrimonio") return "patrimonio";
@@ -2956,6 +2976,26 @@ export default function FinanceDashboard({
         >
           <TrendingUp className="size-4" />
           <span>Faturamento & Ciclos</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMainTab("fechamentos")}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+            mainTab === "fechamentos"
+              ? "bg-emerald-500 text-black shadow-lg shadow-emerald-500/20"
+              : "bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/5"
+          }`}
+        >
+          <ClipboardCheck className="size-4" />
+          <span>Histórico de Caixa</span>
+          {cashClosings.length > 0 && (
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${
+              mainTab === "fechamentos" ? "bg-black/25 text-black" : "bg-emerald-500/20 text-emerald-400"
+            }`}>
+              {cashClosings.length}
+            </span>
+          )}
         </button>
       </div>
       {/* ━━━ ABA 1: VISÃO GERAL (CAIXA REAL, CICLO ATUAL, ESTOQUE NA PRATELEIRA & EFICIÊNCIA COMERCIAL) ━━━ */}
@@ -6163,6 +6203,18 @@ export default function FinanceDashboard({
         </div>
       )}
 
+      {/* ━━━ ABA 5: HISTÓRICO DE FECHAMENTOS DE CAIXA ━━━ */}
+      {mainTab === "fechamentos" && (
+        <CashClosingHistoryTab
+          companyId={targetCompanyId}
+          closings={cashClosings}
+          loading={loadingCashClosings}
+          orders={allValidOrders}
+          onClosingsChanged={setCashClosings}
+          onOpenNewClosing={() => setIsCashClosingModalOpen(true)}
+        />
+      )}
+
 
 {/* ━━━ MODAL: NOVO LANÇAMENTO (APORTE / RETIRADA / PRÓ-LABORE / CUSTO) ━━━ */}
       {isNewTxModalOpen && (
@@ -6532,7 +6584,10 @@ export default function FinanceDashboard({
         repurchases={repurchases}
         partnerTransactions={partnerTransactions}
         officialRealCash={realCash}
+        initialClosings={cashClosings}
+        onClosingsChanged={setCashClosings}
         onOpenRegisterSale={() => setIsCashClosingSaleModalOpen(true)}
+        onOpenHistoryTab={() => setMainTab("fechamentos")}
       />
 
       {/* Modal de Registro de Venda Rápida direto do Fechamento de Caixa */}

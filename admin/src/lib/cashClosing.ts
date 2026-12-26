@@ -144,6 +144,23 @@ export interface ContinuousCashSummary {
   stock: DailyStockSummary;
 }
 
+export interface CashClosingSaleSnapshot {
+  id: string;
+  dateKey: string;
+  dateShort: string;
+  timeStr: string;
+  clientName: string;
+  itemsSummary: string;
+  podsCount: number;
+  paymentMethodLabel: string;
+  expectedInCash: number;
+  totalCharged: number;
+  shippingFee: number;
+  isNational: boolean;
+  isFiadoPending: boolean;
+  fiadoUpfrontPaid: number;
+}
+
 export interface CashClosingRecord {
   id: string;
   companyId: string;
@@ -152,6 +169,7 @@ export interface CashClosingRecord {
   periodStartAt?: string; // ISO de início do turno/período
   periodLabel?: string; // Ex: "26/12 16:00 → 27/12 20:15"
   dayBreakdown?: CashClosingDayBreakdown[];
+  salesSnapshot?: CashClosingSaleSnapshot[];
   closedAt: string; // ISO exato do fechamento (âncora do próximo fechamento!)
   closedBy: string;
   ordersCount: number;
@@ -998,4 +1016,51 @@ export async function deleteCashClosingRecord(
   const next = current.filter((r) => r.id !== recordId);
   const res = await persistCashClosings(next, targetCompanyId);
   return { records: next, synced: res.ok, error: res.error };
+}
+
+/**
+ * Reconstrói a lista de vendas de um fechamento já salvo (usa salesSnapshot quando disponível,
+ * ou filtra allValidOrders pelo intervalo periodStartAt → closedAt como fallback).
+ */
+export function getSalesForClosingRecord(
+  record: CashClosingRecord,
+  orders: any[] = []
+): CashClosingSaleSnapshot[] {
+  if (Array.isArray(record.salesSnapshot) && record.salesSnapshot.length > 0) {
+    return record.salesSnapshot;
+  }
+
+  const startIso =
+    record.periodStartAt ||
+    (record.dateKey ? `${record.dateKey}T00:00:00-03:00` : record.closedAt);
+  const endIso = record.closedAt;
+
+  const reconstructed = buildContinuousCashSummary({
+    lastClosing: record.periodStartAt
+      ? ({ closedAt: startIso } as CashClosingRecord)
+      : null,
+    orders,
+    products: [],
+    repurchases: [],
+    partnerTransactions: [],
+    officialRealCash: record.officialRealCashAtClose,
+    nowIso: endIso,
+  });
+
+  return reconstructed.sales.map((s) => ({
+    id: s.id,
+    dateKey: s.dateKey,
+    dateShort: s.dateShort,
+    timeStr: s.timeStr,
+    clientName: s.clientName,
+    itemsSummary: s.itemsSummary,
+    podsCount: s.podsCount,
+    paymentMethodLabel: s.paymentMethodLabel,
+    expectedInCash: s.expectedInCash,
+    totalCharged: s.totalCharged,
+    shippingFee: s.shippingFee,
+    isNational: s.isNational,
+    isFiadoPending: s.isFiadoPending,
+    fiadoUpfrontPaid: s.fiadoUpfrontPaid,
+  }));
 }
