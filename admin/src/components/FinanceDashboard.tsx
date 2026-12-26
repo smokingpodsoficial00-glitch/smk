@@ -58,6 +58,7 @@ import {
   ExternalLink,
   RefreshCw,
   Briefcase,
+  ClipboardCheck,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { formatBRL } from "@/lib/cart";
@@ -92,6 +93,7 @@ import {
   type StockRepurchase,
 } from "../lib/stockRepurchases";
 import { RepurchaseComparisonModal } from "./finance/RepurchaseComparisonModal";
+import { CashClosingModal } from "./finance/CashClosingModal";
 import { RegisterStockModal } from "./stock/RegisterStockModal";
 import {
   calculateUnifiedFinancials,
@@ -1245,6 +1247,9 @@ export default function FinanceDashboard({
   // Vendas Nacionais (Fora de SP / Correios)
   const [isNationalModalOpen, setIsNationalModalOpen] = useState(false);
   const [isNationalManualSaleOpen, setIsNationalManualSaleOpen] = useState(false);
+
+  // Fechamento de Caixa Diário & Histórico (Isolado do Caixa Real Oficial)
+  const [isCashClosingModalOpen, setIsCashClosingModalOpen] = useState(false);
 
   // Metas Semanais (4 Semanas do Ciclo 14 -> 13)
   const [weeklyGoalsConfig, setWeeklyGoalsConfig] = useState<WeeklyGoalsConfig>(() =>
@@ -2788,6 +2793,7 @@ export default function FinanceDashboard({
           marketingSpent={marketingSpent}
           onRefresh={() => fetchFinanceData(false)}
           onOpenNationalModal={() => setIsNationalModalOpen(true)}
+          onOpenCashClosingModal={() => setIsCashClosingModalOpen(true)}
           nationalOrdersCount={nationalOrdersCount}
           persistedProductCosts={persistedProductCosts}
           allValidOrders={allValidOrders}
@@ -2829,6 +2835,17 @@ export default function FinanceDashboard({
           </p>
         </div>
         <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
+          {/* Botão Fechamento de Caixa (Conferência Diária & Histórico) */}
+          <button
+            type="button"
+            onClick={() => setIsCashClosingModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition-all cursor-pointer shadow-sm hover:scale-[1.02] active:scale-95"
+            title="Abrir Fechamento de Caixa Diário e Histórico de Conferências (não altera o Caixa Real)"
+          >
+            <ClipboardCheck className="size-3.5 text-emerald-400" />
+            <span>Fechamento de Caixa</span>
+          </button>
+
           {/* Botão Vendas Nacionais (Fora de SP) */}
           <button
             type="button"
@@ -6501,6 +6518,18 @@ export default function FinanceDashboard({
         onOpenNewSale={() => {
           setIsNationalManualSaleOpen(true);
         }}
+      />
+
+      {/* Modal de Fechamento de Caixa Diário & Histórico (Isolado do Caixa Real Oficial) */}
+      <CashClosingModal
+        isOpen={isCashClosingModalOpen}
+        onClose={() => setIsCashClosingModalOpen(false)}
+        companyId={targetCompanyId}
+        operatorName={user?.email || "Admin"}
+        orders={allValidOrders}
+        repurchases={repurchases}
+        partnerTransactions={partnerTransactions}
+        officialRealCash={realCash}
       />
 
       {/* Modal de Registro de Venda Manual com Suporte a Envio Nacional */}

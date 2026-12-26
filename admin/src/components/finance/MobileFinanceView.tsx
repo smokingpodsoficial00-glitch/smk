@@ -35,6 +35,7 @@ import {
   GitCompare,
   FileText,
   ReceiptText,
+  ClipboardCheck,
 } from "lucide-react";
 import { formatBRL } from "@/lib/cart";
 import {
@@ -207,6 +208,7 @@ export interface MobileFinanceViewProps {
   marketingSpent: string;
   onRefresh: () => void;
   onOpenNationalModal: () => void;
+  onOpenCashClosingModal?: () => void;
   nationalOrdersCount?: number;
   persistedProductCosts: Record<string, number>;
   allValidOrders: any[];
@@ -261,6 +263,7 @@ function MobileFinanceViewComponent({
   marketingSpent,
   onRefresh,
   onOpenNationalModal,
+  onOpenCashClosingModal,
   nationalOrdersCount = 0,
   persistedProductCosts,
   allValidOrders,
@@ -758,7 +761,20 @@ function MobileFinanceViewComponent({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {/* Botão Fechamento de Caixa */}
+            {onOpenCashClosingModal && (
+              <button
+                type="button"
+                onClick={onOpenCashClosingModal}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition-all active:scale-95 cursor-pointer"
+                title="Fechamento de Caixa Diário"
+              >
+                <ClipboardCheck className="size-3.5" />
+                <span>Fechar</span>
+              </button>
+            )}
+
             {/* Botão Vendas Nacionais */}
             <button
               type="button"
