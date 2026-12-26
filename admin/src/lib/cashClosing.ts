@@ -81,12 +81,34 @@ export interface DailySoldFlavorRow {
   datesShort: string[]; // Ex: ["26/12", "27/12"]
 }
 
+export interface AvailableStockFlavorItem {
+  id: string;
+  key: string;
+  brand: string;
+  model: string;
+  flavor: string;
+  currentStock: number;
+  soldInPeriod: number; // > 0 se saiu neste período (para destacar!)
+  hadBefore: number;
+}
+
+export interface AvailableStockModelGroup {
+  modelKey: string;
+  brand: string;
+  model: string;
+  totalStock: number;
+  totalSoldInPeriod: number;
+  flavors: AvailableStockFlavorItem[];
+}
+
 export interface DailyStockSummary {
   hadBefore: number;
   soldCount: number;
   restockedCount: number;
   remainingCount: number;
   soldFlavors: DailySoldFlavorRow[];
+  availableStockGroups: AvailableStockModelGroup[];
+  availableFlavorsCount: number;
 }
 
 export interface ContinuousCashSummary {
@@ -672,6 +694,77 @@ export function buildContinuousCashSummary(params: {
     })
     .sort((a, b) => b.qtySold - a.qtySold || a.model.localeCompare(b.model));
 
+  // ── 4.5. Agrupar todo o estoque disponível atual por Marca + Modelo (com destaque nos sabores que saíram) ──
+  const availableGroupMap = new Map<string, AvailableStockModelGroup>();
+  let availableFlavorsCount = 0;
+
+  for (const p of products || []) {
+    if (!p) continue;
+    const isActive = p.is_active !== false;
+    const isConfig = p.brand === "__STORE_CONFIG__" || normalizeStr(p.flavor) === "padrao";
+    if (!isActive || isConfig) continue;
+
+    const currentStock = Math.max(0, Number(p.stock) || 0);
+    if (currentStock <= 0) continue;
+
+    const brand = String(p.brand || "").trim();
+    const model = String(p.name || "Produto").trim();
+    const flavor = String(p.flavor || "Padrão").trim();
+    const fKey = buildFlavorMatchKey(brand, model, flavor);
+    const mKey = `${normalizeStr(brand)}|${normalizeStr(model)}`;
+
+    const soldEntry = soldOnPeriodMap.get(fKey);
+    const soldInPeriod = soldEntry ? soldEntry.qtySold : 0;
+    const restockedFlavor = restockedInPeriodByFlavor.get(fKey) || 0;
+    const hadBeforeFlavor = Math.max(0, currentStock + soldInPeriod - restockedFlavor);
+
+    availableFlavorsCount += 1;
+
+    let group = availableGroupMap.get(mKey);
+    if (!group) {
+      group = {
+        modelKey: mKey,
+        brand,
+        model,
+        totalStock: 0,
+        totalSoldInPeriod: 0,
+        flavors: [],
+      };
+      availableGroupMap.set(mKey, group);
+    }
+
+    group.totalStock += currentStock;
+    group.totalSoldInPeriod += soldInPeriod;
+    group.flavors.push({
+      id: String(p.id || fKey),
+      key: fKey,
+      brand,
+      model,
+      flavor,
+      currentStock,
+      soldInPeriod,
+      hadBefore: hadBeforeFlavor,
+    });
+  }
+
+  // Ordenar: primeiro modelos que tiveram saída no período, depois alfabético; sabores que saíram primeiro dentro de cada modelo
+  const availableStockGroups = Array.from(availableGroupMap.values())
+    .map((g) => ({
+      ...g,
+      flavors: [...g.flavors].sort(
+        (a, b) =>
+          (b.soldInPeriod > 0 ? 1 : 0) - (a.soldInPeriod > 0 ? 1 : 0) ||
+          b.soldInPeriod - a.soldInPeriod ||
+          a.flavor.localeCompare(b.flavor)
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        (b.totalSoldInPeriod > 0 ? 1 : 0) - (a.totalSoldInPeriod > 0 ? 1 : 0) ||
+        b.totalSoldInPeriod - a.totalSoldInPeriod ||
+        `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`)
+    );
+
   // ── 5. Saídas operacionais no período ──
   let dayExpensesTotal = 0;
   for (const tx of partnerTransactions) {
@@ -745,6 +838,8 @@ export function buildContinuousCashSummary(params: {
       restockedCount: restockedInPeriodTotal,
       remainingCount,
       soldFlavors,
+      availableStockGroups,
+      availableFlavorsCount,
     },
   };
 }
