@@ -3,23 +3,20 @@ import {
   X,
   ClipboardCheck,
   History,
-  ChevronLeft,
-  ChevronRight,
   CheckCircle2,
   AlertTriangle,
   TrendingUp,
   Trash2,
   Loader2,
   Box,
+  Clock,
 } from "lucide-react";
 import { formatBRL } from "@/lib/cart";
 import {
-  buildDailyCashSummary,
+  buildContinuousCashSummary,
   fetchCashClosings,
   saveCashClosingRecord,
   deleteCashClosingRecord,
-  getTodaySaoPauloDateKey,
-  shiftDateKey,
   type CashClosingRecord,
   type CashClosingCompareMode,
   type CashPaymentBucket,
@@ -50,9 +47,7 @@ export function CashClosingModal({
   officialRealCash,
   onClosingsChanged,
 }: CashClosingModalProps) {
-  const todayKey = useMemo(() => getTodaySaoPauloDateKey(), [isOpen]);
   const [activeTab, setActiveTab] = useState<"fechamento" | "historico">("fechamento");
-  const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
   const [paymentFilter, setPaymentFilter] = useState<"ALL" | CashPaymentBucket>("ALL");
 
   // Conferência
@@ -66,7 +61,7 @@ export function CashClosingModal({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Histórico
+  // Histórico (ordenado do mais recente para o mais antigo; closings[0] é a âncora do próximo fechamento!)
   const [closings, setClosings] = useState<CashClosingRecord[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -74,7 +69,6 @@ export function CashClosingModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSelectedDateKey(getTodaySaoPauloDateKey());
     setPaymentFilter("ALL");
     setFormError(null);
     setSuccessMessage(null);
@@ -87,21 +81,38 @@ export function CashClosingModal({
       .finally(() => setLoadingHistory(false));
   }, [isOpen, companyId]);
 
-  const dailySummary = useMemo(() => {
-    return buildDailyCashSummary({
-      dateKey: selectedDateKey,
+  const lastClosing = closings.length > 0 ? closings[0] : null;
+
+  const summary = useMemo(() => {
+    return buildContinuousCashSummary({
+      lastClosing,
       orders,
       products,
       repurchases,
       partnerTransactions,
       officialRealCash,
     });
-  }, [selectedDateKey, orders, products, repurchases, partnerTransactions, officialRealCash]);
+  }, [lastClosing, orders, products, repurchases, partnerTransactions, officialRealCash]);
 
-  const filteredSales = useMemo(() => {
-    if (paymentFilter === "ALL") return dailySummary.sales;
-    return dailySummary.sales.filter((s) => s.paymentBucket === paymentFilter);
-  }, [dailySummary.sales, paymentFilter]);
+  const filteredDayGroups = useMemo(() => {
+    if (paymentFilter === "ALL") return summary.dayGroups;
+    return summary.dayGroups
+      .map((g) => {
+        const sales = g.sales.filter((s) => s.paymentBucket === paymentFilter);
+        return {
+          ...g,
+          sales,
+          ordersCount: sales.length,
+          cashTotal: Number(sales.reduce((acc, s) => acc + s.expectedInCash, 0).toFixed(2)),
+        };
+      })
+      .filter((g) => g.sales.length > 0);
+  }, [summary.dayGroups, paymentFilter]);
+
+  const filteredSalesCount = useMemo(
+    () => filteredDayGroups.reduce((sum, g) => sum + g.sales.length, 0),
+    [filteredDayGroups]
+  );
 
   const parseAmount = (raw: string): number | null => {
     const cleaned = raw.trim().replace(/\./g, "").replace(",", ".");
@@ -112,8 +123,8 @@ export function CashClosingModal({
 
   const referenceExpected =
     compareMode === "CAIXA_TOTAL"
-      ? dailySummary.officialRealCashSnapshot
-      : dailySummary.expectedSalesCashTotal;
+      ? summary.officialRealCashSnapshot
+      : summary.expectedSalesCashTotal;
 
   const countedPixVal = parseAmount(countedPixInput);
   const countedDinheiroVal = parseAmount(countedDinheiroInput);
@@ -136,11 +147,6 @@ export function CashClosingModal({
       : liveDifference < 0
       ? "QUEBRA"
       : "SOBRA";
-
-  const existingClosingForDate = useMemo(
-    () => closings.find((c) => c.dateKey === selectedDateKey),
-    [closings, selectedDateKey]
-  );
 
   const historyStats = useMemo(() => {
     let batidos = 0;
@@ -186,39 +192,50 @@ export function CashClosingModal({
 
     try {
       setIsSaving(true);
-      const flavorsSummary = dailySummary.stock.soldFlavors.map((f) => {
+      const flavorsSummary = summary.stock.soldFlavors.map((f) => {
         const name = [f.brand, f.model].filter(Boolean).join(" ").trim();
         return `${f.qtySold}x ${name} (${f.flavor})`;
       });
 
+      const dayBreakdown = summary.dayGroups.map((g) => ({
+        dateKey: g.dateKey,
+        dateLabel: g.dateLabel,
+        subtitle: g.subtitle,
+        ordersCount: g.ordersCount,
+        podsSold: g.podsSold,
+        cashTotal: g.cashTotal,
+      }));
+
       const res = await saveCashClosingRecord(
         {
           companyId: companyId || "",
-          dateKey: dailySummary.dateKey,
-          dateLabel: dailySummary.dateLabel,
+          dateKey: summary.dateKey,
+          dateLabel: summary.dateLabel,
+          periodStartAt: summary.periodStartAt,
+          dayBreakdown,
           closedBy: operatorName || "Admin",
-          ordersCount: dailySummary.totalOrdersCount,
-          podsSold: dailySummary.totalPodsSold,
-          pixTotal: dailySummary.pixTotal,
-          dinheiroTotal: dailySummary.dinheiroTotal,
-          cartaoTotal: dailySummary.cartaoTotal,
-          outroTotal: dailySummary.outroTotal,
-          fiadoPendingTotal: dailySummary.fiadoPendingTotal,
-          localShippingTotal: dailySummary.localShippingTotal,
+          ordersCount: summary.totalOrdersCount,
+          podsSold: summary.totalPodsSold,
+          pixTotal: summary.pixTotal,
+          dinheiroTotal: summary.dinheiroTotal,
+          cartaoTotal: summary.cartaoTotal,
+          outroTotal: summary.outroTotal,
+          fiadoPendingTotal: summary.fiadoPendingTotal,
+          localShippingTotal: summary.localShippingTotal,
           dayOutflowsTotal: Number(
-            (dailySummary.dayRepurchasesTotal + dailySummary.dayExpensesTotal).toFixed(2)
+            (summary.dayRepurchasesTotal + summary.dayExpensesTotal).toFixed(2)
           ),
-          expectedDayCash: dailySummary.expectedSalesCashTotal,
-          officialRealCashAtClose: dailySummary.officialRealCashSnapshot,
+          expectedDayCash: summary.expectedSalesCashTotal,
+          officialRealCashAtClose: summary.officialRealCashSnapshot,
           compareMode,
           referenceExpected,
           countedCashTotal,
           countedPix: useSplitInputs ? countedPixVal : null,
           countedDinheiro: useSplitInputs ? countedDinheiroVal : null,
           notes: notesInput.trim(),
-          stockHadBefore: dailySummary.stock.hadBefore,
-          stockSoldCount: dailySummary.stock.soldCount,
-          stockRemainingCount: dailySummary.stock.remainingCount,
+          stockHadBefore: summary.stock.hadBefore,
+          stockSoldCount: summary.stock.soldCount,
+          stockRemainingCount: summary.stock.remainingCount,
           soldFlavorsSummary: flavorsSummary,
         },
         companyId
@@ -230,11 +247,11 @@ export function CashClosingModal({
       setCountedPixInput("");
       setCountedDinheiroInput("");
       setNotesInput("");
-      setSuccessMessage("Fechamento salvo no histórico.");
+      setSuccessMessage("Caixa fechado! Novas vendas já contarão no próximo fechamento.");
       setTimeout(() => {
         setSuccessMessage(null);
         setActiveTab("historico");
-      }, 700);
+      }, 850);
     } catch (err: any) {
       setFormError(err?.message || "Erro ao salvar fechamento.");
     } finally {
@@ -274,15 +291,16 @@ export function CashClosingModal({
             <h3 className="text-sm font-extrabold text-white tracking-tight">
               Fechamento de Caixa
             </h3>
-            {existingClosingForDate && activeTab === "fechamento" && (
-              <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
-                Conferido
+            {summary.spansMultipleDays && activeTab === "fechamento" && (
+              <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-full">
+                {summary.dayGroups.length > 1
+                  ? `${summary.dayGroups.length} dias acumulados`
+                  : "Inclui período anterior"}
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Abas enxutas */}
             <div className="inline-flex bg-white/[0.04] p-0.5 rounded-lg border border-white/10">
               <button
                 type="button"
@@ -293,7 +311,7 @@ export function CashClosingModal({
                     : "text-white/55 hover:text-white"
                 }`}
               >
-                Dia
+                Em Aberto
               </button>
               <button
                 type="button"
@@ -326,71 +344,73 @@ export function CashClosingModal({
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-4">
           {activeTab === "fechamento" && (
             <>
-              {/* Linha de Data + Caixa Real Oficial */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDateKey((prev) => shiftDateKey(prev, -1))}
-                    className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 border border-white/10 text-white/70 hover:text-white cursor-pointer"
-                    title="Dia anterior"
-                  >
-                    <ChevronLeft className="size-3.5" />
-                  </button>
-                  <input
-                    type="date"
-                    value={selectedDateKey}
-                    max={todayKey}
-                    onChange={(e) => {
-                      if (e.target.value) setSelectedDateKey(e.target.value);
-                    }}
-                    className="bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs font-bold text-white focus:outline-none cursor-pointer [color-scheme:dark]"
-                  />
-                  <button
-                    type="button"
-                    disabled={selectedDateKey >= todayKey}
-                    onClick={() => setSelectedDateKey((prev) => shiftDateKey(prev, 1))}
-                    className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 border border-white/10 text-white/70 hover:text-white disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
-                    title="Próximo dia"
-                  >
-                    <ChevronRight className="size-3.5" />
-                  </button>
-                  {selectedDateKey !== todayKey && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDateKey(todayKey)}
-                      className="text-[11px] font-bold text-emerald-400 hover:underline px-1.5 cursor-pointer"
-                    >
-                      Hoje
-                    </button>
-                  )}
+              {/* Faixa do Período Contínuo + Totais */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 text-white/75">
+                  <Clock className="size-3.5 text-emerald-400 shrink-0" />
+                  <span>
+                    {summary.hasPreviousClosing ? (
+                      <>
+                        Em aberto desde{" "}
+                        <strong className="text-white">{summary.periodStartLabel}</strong>
+                      </>
+                    ) : (
+                      <>
+                        Período: <strong className="text-white">{summary.periodStartLabel}</strong>
+                      </>
+                    )}
+                  </span>
                 </div>
 
-                <div className="flex items-center gap-4 text-xs text-white/55">
+                <div className="flex items-center gap-4 text-white/55">
                   <span>
-                    Entrou hoje:{" "}
+                    Período:{" "}
                     <strong className="text-white">
-                      {formatBRL(dailySummary.expectedSalesCashTotal)}
+                      {formatBRL(summary.expectedSalesCashTotal)}
                     </strong>
                   </span>
-                  {dailySummary.localShippingTotal > 0 && (
+                  {summary.localShippingTotal > 0 && (
                     <span>
                       Motoboy:{" "}
                       <strong className="text-white/80">
-                        {formatBRL(dailySummary.localShippingTotal)}
+                        {formatBRL(summary.localShippingTotal)}
                       </strong>
                     </span>
                   )}
                   <span>
                     Caixa Real:{" "}
                     <strong className="text-emerald-400">
-                      {formatBRL(dailySummary.officialRealCashSnapshot)}
+                      {formatBRL(summary.officialRealCashSnapshot)}
                     </strong>
                   </span>
                 </div>
               </div>
 
-              {/* 1. Resumo por Forma de Pagamento (Minimalista em 1 faixa) */}
+              {/* Resumo compacto por dia (aparece automaticamente quando há >1 dia ou vendas pós-fechamento anterior) */}
+              {summary.dayGroups.length > 0 && (summary.dayGroups.length > 1 || summary.hasPreviousClosing) && (
+                <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-white/[0.025] border border-white/10 text-[11px]">
+                  <span className="text-white/45 font-bold uppercase text-[10px] mr-1">
+                    Resumo por dia:
+                  </span>
+                  {summary.dayGroups.map((g) => (
+                    <span
+                      key={g.dateKey}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/8 text-white/80"
+                    >
+                      <strong className="text-white">
+                        {g.dateLabel}
+                        {g.subtitle ? ` (${g.subtitle})` : ""}
+                      </strong>
+                      <span className="text-white/45">
+                        {g.ordersCount} {g.ordersCount === 1 ? "venda" : "vendas"} · {g.podsSold} un
+                      </span>
+                      <strong className="text-emerald-400">{formatBRL(g.cashTotal)}</strong>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* 1. Faixa Única por Forma de Pagamento */}
               <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/10 bg-white/[0.025] border border-white/10 rounded-xl overflow-hidden">
                 <button
                   type="button"
@@ -400,10 +420,10 @@ export function CashClosingModal({
                   }`}
                 >
                   <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
-                    Pix ({dailySummary.pixCount})
+                    Pix ({summary.pixCount})
                   </span>
                   <span className="text-base font-black text-white mt-0.5 block">
-                    {formatBRL(dailySummary.pixTotal)}
+                    {formatBRL(summary.pixTotal)}
                   </span>
                 </button>
 
@@ -415,10 +435,10 @@ export function CashClosingModal({
                   }`}
                 >
                   <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 block">
-                    Dinheiro ({dailySummary.dinheiroCount})
+                    Dinheiro ({summary.dinheiroCount})
                   </span>
                   <span className="text-base font-black text-white mt-0.5 block">
-                    {formatBRL(dailySummary.dinheiroTotal)}
+                    {formatBRL(summary.dinheiroTotal)}
                   </span>
                 </button>
 
@@ -430,10 +450,10 @@ export function CashClosingModal({
                   }`}
                 >
                   <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 block">
-                    Cartão ({dailySummary.cartaoCount})
+                    Cartão ({summary.cartaoCount})
                   </span>
                   <span className="text-base font-black text-white mt-0.5 block">
-                    {formatBRL(dailySummary.cartaoTotal)}
+                    {formatBRL(summary.cartaoTotal)}
                   </span>
                 </button>
 
@@ -449,21 +469,21 @@ export function CashClosingModal({
                   }`}
                 >
                   <span className="text-[10px] font-bold uppercase tracking-wider text-orange-300 block">
-                    Fiado ({dailySummary.fiadoPendingCount})
+                    Fiado ({summary.fiadoPendingCount})
                   </span>
                   <span className="text-base font-black text-orange-300 mt-0.5 block">
-                    {formatBRL(dailySummary.fiadoPendingTotal)}
+                    {formatBRL(summary.fiadoPendingTotal)}
                   </span>
                 </button>
               </div>
 
-              {/* 2. Grade 2 colunas: Clientes do Dia + Conferência de Estoque */}
+              {/* 2. Grade 2 colunas: Vendas em Aberto (por dia) + Estoque do Período */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {/* Coluna A: Clientes que Compraram */}
+                {/* Coluna A: Clientes / Vendas em Aberto */}
                 <div className="border border-white/10 rounded-xl bg-black/30 flex flex-col overflow-hidden">
                   <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-white/70">
-                      Vendas do Dia ({filteredSales.length})
+                      Vendas em Aberto ({filteredSalesCount})
                     </span>
                     {paymentFilter !== "ALL" && (
                       <button
@@ -476,54 +496,75 @@ export function CashClosingModal({
                     )}
                   </div>
 
-                  {filteredSales.length === 0 ? (
+                  {filteredSalesCount === 0 ? (
                     <div className="p-6 text-center text-xs text-white/35">
-                      Nenhuma venda neste dia.
+                      Nenhuma venda nova desde {summary.periodStartLabel}.
                     </div>
                   ) : (
-                    <div className="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-white/5">
-                      {filteredSales.map((sale) => (
-                        <div
-                          key={sale.id}
-                          className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-mono text-white/40">
-                                {sale.timeStr}
+                    <div className="max-h-56 overflow-y-auto custom-scrollbar">
+                      {filteredDayGroups.map((group) => (
+                        <div key={group.dateKey}>
+                          {/* Cabeçalho do dia (mostra sempre quando há múltiplos dias ou subtítulo pós-fechamento) */}
+                          {(filteredDayGroups.length > 1 || group.subtitle) && (
+                            <div className="px-3.5 py-1.5 bg-white/[0.04] border-y border-white/8 flex items-center justify-between text-[10px] font-bold text-white/70 sticky top-0 backdrop-blur-sm">
+                              <span>
+                                {group.dateLabel}
+                                {group.subtitle ? ` (${group.subtitle})` : ""}
                               </span>
-                              <span className="font-bold text-white truncate">
-                                {sale.clientName}
-                              </span>
-                              <span
-                                className={`text-[9px] font-bold px-1.5 py-0.2 rounded border shrink-0 ${paymentBadgeStyle(
-                                  sale.paymentBucket
-                                )}`}
-                              >
-                                {sale.paymentMethodLabel}
+                              <span>
+                                {group.ordersCount}{" "}
+                                {group.ordersCount === 1 ? "venda" : "vendas"} ·{" "}
+                                {formatBRL(group.cashTotal)}
                               </span>
                             </div>
-                            <p className="text-[11px] text-white/45 truncate mt-0.5">
-                              {sale.itemsSummary}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <span
-                              className={`font-bold ${
-                                sale.isFiadoPending ? "text-orange-300" : "text-white"
-                              }`}
-                            >
-                              {sale.isFiadoPending
-                                ? sale.fiadoUpfrontPaid > 0
-                                  ? formatBRL(sale.fiadoUpfrontPaid)
-                                  : formatBRL(sale.totalCharged)
-                                : formatBRL(sale.expectedInCash)}
-                            </span>
-                            {sale.shippingFee > 0 && !sale.isNational && (
-                              <span className="block text-[9px] text-white/35">
-                                +{formatBRL(sale.shippingFee)} frete
-                              </span>
-                            )}
+                          )}
+
+                          <div className="divide-y divide-white/5">
+                            {group.sales.map((sale) => (
+                              <div
+                                key={sale.id}
+                                className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[10px] font-mono text-white/40">
+                                      {sale.timeStr}
+                                    </span>
+                                    <span className="font-bold text-white truncate">
+                                      {sale.clientName}
+                                    </span>
+                                    <span
+                                      className={`text-[9px] font-bold px-1.5 py-0.2 rounded border shrink-0 ${paymentBadgeStyle(
+                                        sale.paymentBucket
+                                      )}`}
+                                    >
+                                      {sale.paymentMethodLabel}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-white/45 truncate mt-0.5">
+                                    {sale.itemsSummary}
+                                  </p>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <span
+                                    className={`font-bold ${
+                                      sale.isFiadoPending ? "text-orange-300" : "text-white"
+                                    }`}
+                                  >
+                                    {sale.isFiadoPending
+                                      ? sale.fiadoUpfrontPaid > 0
+                                        ? formatBRL(sale.fiadoUpfrontPaid)
+                                        : formatBRL(sale.totalCharged)
+                                      : formatBRL(sale.expectedInCash)}
+                                  </span>
+                                  {sale.shippingFee > 0 && !sale.isNational && (
+                                    <span className="block text-[9px] text-white/35">
+                                      +{formatBRL(sale.shippingFee)} frete
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         </div>
                       ))}
@@ -531,16 +572,16 @@ export function CashClosingModal({
                   )}
                 </div>
 
-                {/* Coluna B: Conferência de Estoque (Tinha / Saíram / Sobraram + Sabores) */}
+                {/* Coluna B: Conferência de Estoque do Período */}
                 <div className="border border-white/10 rounded-xl bg-black/30 flex flex-col overflow-hidden">
                   <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-white/70 flex items-center gap-1.5">
                       <Box className="size-3.5 text-emerald-400" />
-                      Estoque do Dia
+                      Estoque do Período
                     </span>
-                    {dailySummary.stock.restockedCount > 0 && (
+                    {summary.stock.restockedCount > 0 && (
                       <span className="text-[10px] font-semibold text-emerald-400">
-                        +{dailySummary.stock.restockedCount} un recompra hoje
+                        +{summary.stock.restockedCount} un recompra
                       </span>
                     )}
                   </div>
@@ -552,7 +593,7 @@ export function CashClosingModal({
                         Tinha
                       </span>
                       <span className="text-base font-extrabold text-white/85">
-                        {dailySummary.stock.hadBefore}
+                        {summary.stock.hadBefore}
                       </span>
                     </div>
                     <div className="px-3 py-2.5 text-center">
@@ -560,7 +601,7 @@ export function CashClosingModal({
                         Saíram
                       </span>
                       <span className="text-base font-extrabold text-rose-400">
-                        -{dailySummary.stock.soldCount}
+                        -{summary.stock.soldCount}
                       </span>
                     </div>
                     <div className="px-3 py-2.5 text-center">
@@ -568,19 +609,19 @@ export function CashClosingModal({
                         Sobraram
                       </span>
                       <span className="text-base font-black text-emerald-400">
-                        {dailySummary.stock.remainingCount}
+                        {summary.stock.remainingCount}
                       </span>
                     </div>
                   </div>
 
                   {/* Sabores que saíram */}
-                  {dailySummary.stock.soldFlavors.length === 0 ? (
+                  {summary.stock.soldFlavors.length === 0 ? (
                     <div className="p-6 text-center text-xs text-white/35">
-                      Nenhum pod saiu neste dia.
+                      Nenhum pod saiu neste período.
                     </div>
                   ) : (
                     <div className="max-h-40 overflow-y-auto custom-scrollbar divide-y divide-white/5">
-                      {dailySummary.stock.soldFlavors.map((item) => (
+                      {summary.stock.soldFlavors.map((item) => (
                         <div
                           key={item.key}
                           className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
@@ -595,6 +636,12 @@ export function CashClosingModal({
                               </span>
                               <span className="text-[11px] text-white/50 truncate block">
                                 {item.flavor}
+                                {summary.dayGroups.length > 1 && item.datesShort.length > 0 && (
+                                  <span className="text-white/35">
+                                    {" "}
+                                    · {item.datesShort.join(", ")}
+                                  </span>
+                                )}
                               </span>
                             </div>
                           </div>
@@ -619,7 +666,7 @@ export function CashClosingModal({
                 </div>
               </div>
 
-              {/* 3. Conferência de Caixa & Registro (Compacto) */}
+              {/* 3. Conferência de Caixa & Registro */}
               <div className="border border-white/12 rounded-xl bg-white/[0.025] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex bg-black/50 p-0.5 rounded-lg border border-white/10">
@@ -635,7 +682,7 @@ export function CashClosingModal({
                           : "text-white/55 hover:text-white"
                       }`}
                     >
-                      Caixa Oficial ({formatBRL(dailySummary.officialRealCashSnapshot)})
+                      Caixa Oficial ({formatBRL(summary.officialRealCashSnapshot)})
                     </button>
                     <button
                       type="button"
@@ -649,7 +696,7 @@ export function CashClosingModal({
                           : "text-white/55 hover:text-white"
                       }`}
                     >
-                      Vendas do Dia ({formatBRL(dailySummary.expectedSalesCashTotal)})
+                      Vendas do Período ({formatBRL(summary.expectedSalesCashTotal)})
                     </button>
                   </div>
 
@@ -672,7 +719,6 @@ export function CashClosingModal({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                  {/* Valor conferido */}
                   <div className="sm:col-span-5">
                     {useSplitInputs ? (
                       <div className="grid grid-cols-2 gap-2">
@@ -720,7 +766,6 @@ export function CashClosingModal({
                     )}
                   </div>
 
-                  {/* Observação */}
                   <div className="sm:col-span-4">
                     <label className="text-[10px] font-bold text-white/55 uppercase block mb-1">
                       Observação{" "}
@@ -739,7 +784,6 @@ export function CashClosingModal({
                     />
                   </div>
 
-                  {/* Botão Salvar */}
                   <div className="sm:col-span-3">
                     <button
                       type="button"
@@ -752,14 +796,13 @@ export function CashClosingModal({
                       ) : (
                         <>
                           <ClipboardCheck className="size-3.5" />
-                          <span>Salvar</span>
+                          <span>Fechar Caixa</span>
                         </>
                       )}
                     </button>
                   </div>
                 </div>
 
-                {/* Feedback da diferença + aviso discreto */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                   <div>
                     {liveStatus === "BATIDO" && (
@@ -796,11 +839,10 @@ export function CashClosingModal({
           )}
 
           {/* ═══════════════════════════════════════════════════════════════════ */}
-          {/* ABA 2: HISTÓRICO DE FECHAMENTOS (MINIMALISTA)                       */}
+          {/* ABA 2: HISTÓRICO DE FECHAMENTOS                                     */}
           {/* ═══════════════════════════════════════════════════════════════════ */}
           {activeTab === "historico" && (
             <div className="space-y-3">
-              {/* Barra única de resumo */}
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white/[0.025] border border-white/10 text-xs">
                 <div className="flex items-center gap-4 flex-wrap">
                   <span className="text-white/55">
@@ -837,25 +879,13 @@ export function CashClosingModal({
               ) : (
                 <div className="divide-y divide-white/10 border border-white/10 rounded-xl bg-black/30 overflow-hidden">
                   {closings.map((rec) => {
-                    const closedTime = (() => {
-                      try {
-                        return new Date(rec.closedAt).toLocaleString("pt-BR", {
-                          timeZone: "America/Sao_Paulo",
-                          day: "2-digit",
-                          month: "2-digit",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        });
-                      } catch {
-                        return rec.dateLabel;
-                      }
-                    })();
-
                     return (
                       <div key={rec.id} className="p-3.5 space-y-2 hover:bg-white/[0.02]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-black text-white">{rec.dateLabel}</span>
+                            <span className="text-xs font-black text-white">
+                              {rec.periodLabel || rec.dateLabel}
+                            </span>
 
                             {rec.status === "BATIDO" && (
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
@@ -874,13 +904,18 @@ export function CashClosingModal({
                             )}
 
                             <span className="text-[11px] text-white/50">
-                              Esperado <strong className="text-white/80">{formatBRL(rec.referenceExpected)}</strong> → Conferido{" "}
-                              <strong className="text-white">{formatBRL(rec.countedCashTotal)}</strong>
+                              Esperado{" "}
+                              <strong className="text-white/80">
+                                {formatBRL(rec.referenceExpected)}
+                              </strong>{" "}
+                              → Conferido{" "}
+                              <strong className="text-white">
+                                {formatBRL(rec.countedCashTotal)}
+                              </strong>
                             </span>
                           </div>
 
                           <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-white/35">{closedTime}</span>
                             {confirmDeleteId === rec.id ? (
                               <div className="inline-flex items-center gap-1">
                                 <button
@@ -912,6 +947,25 @@ export function CashClosingModal({
                           </div>
                         </div>
 
+                        {/* Resumo dos dias incluídos nesse fechamento */}
+                        {rec.dayBreakdown && rec.dayBreakdown.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                            {rec.dayBreakdown.map((d) => (
+                              <span
+                                key={d.dateKey}
+                                className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/8 text-white/70"
+                              >
+                                <strong className="text-white">
+                                  {d.dateLabel}
+                                  {d.subtitle ? ` (${d.subtitle})` : ""}
+                                </strong>
+                                : {d.ordersCount} {d.ordersCount === 1 ? "venda" : "vendas"} ·{" "}
+                                {formatBRL(d.cashTotal)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-white/55">
                           <span>Pix {formatBRL(rec.pixTotal)}</span>
                           <span>· Dinheiro {formatBRL(rec.dinheiroTotal)}</span>
@@ -923,7 +977,8 @@ export function CashClosingModal({
                           )}
                           {rec.stockRemainingCount !== undefined && (
                             <span className="text-emerald-400/85">
-                              · Estoque: {rec.stockHadBefore ?? "—"} → -{rec.stockSoldCount ?? rec.podsSold} → Sobraram{" "}
+                              · Estoque: {rec.stockHadBefore ?? "—"} → -
+                              {rec.stockSoldCount ?? rec.podsSold} → Sobraram{" "}
                               <strong>{rec.stockRemainingCount}</strong>
                             </span>
                           )}

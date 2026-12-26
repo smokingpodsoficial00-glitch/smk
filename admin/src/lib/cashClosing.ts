@@ -1,11 +1,12 @@
 /**
- * Módulo de Fechamento de Caixa Diário & Conferência de Estoque (SMK System)
+ * Módulo de Fechamento de Caixa Contínuo & Conferência de Estoque (SMK System)
  *
- * IMPORTANTE:
+ * REGRA DE OURO DO FECHAMENTO CONTÍNUO:
+ * - Cada fechamento começa EXATAMENTE no instante (`closedAt`) em que o fechamento anterior foi salvo.
+ * - Se um dia foi esquecido sem fechar, ele acumula automaticamente no próximo fechamento.
+ * - Se o caixa foi fechado às 16h e houve vendas após as 16h, todas as vendas pós-16h entram
+ *   automaticamente no próximo fechamento, com descrição resumida separada por dia.
  * - 100% ISOLADO do Caixa Real Oficial (não soma, não subtrai e não altera o saldo oficial).
- * - Serve exclusivamente para conferência diária de caixa + estoque e histórico organizacional.
- * - Persistido no Supabase sob chave de sistema __SYSTEM_SMK_CASH_CLOSINGS__ (já filtrada em
- *   todos os relatórios financeiros, CRM, Kanban e KPIs) com espelho em localStorage.
  */
 
 import { supabase } from "@/lib/supabase";
@@ -28,8 +29,11 @@ export type CashClosingStatus = "BATIDO" | "QUEBRA" | "SOBRA";
 
 export interface DailyCashSaleRow {
   id: string;
-  timeStr: string;
+  dateKey: string; // YYYY-MM-DD (SP)
+  dateShort: string; // DD/MM
+  timeStr: string; // HH:mm
   createdAt: string;
+  eventMs: number;
   clientName: string;
   clientPhone: string;
   itemsSummary: string;
@@ -42,7 +46,28 @@ export interface DailyCashSaleRow {
   totalCharged: number;
   expectedInCash: number;
   isFiadoPending: boolean;
+  isPriorFiadoSettlement?: boolean; // Fiado de data anterior quitado dentro deste período
   fiadoUpfrontPaid: number;
+}
+
+export interface DailyCashDayGroup {
+  dateKey: string; // YYYY-MM-DD
+  dateLabel: string; // DD/MM
+  fullDateLabel: string; // DD/MM/YYYY
+  subtitle?: string; // Ex: "após 16:00"
+  ordersCount: number;
+  podsSold: number;
+  cashTotal: number;
+  sales: DailyCashSaleRow[];
+}
+
+export interface CashClosingDayBreakdown {
+  dateKey: string;
+  dateLabel: string;
+  subtitle?: string;
+  ordersCount: number;
+  podsSold: number;
+  cashTotal: number;
 }
 
 export interface DailySoldFlavorRow {
@@ -51,21 +76,30 @@ export interface DailySoldFlavorRow {
   model: string;
   flavor: string;
   qtySold: number;
-  remainingStock: number | null; // Estoque restante desse sabor ao fim do dia selecionado
-  hadBefore: number | null; // Estoque desse sabor antes das vendas do dia
+  remainingStock: number | null;
+  hadBefore: number | null;
+  datesShort: string[]; // Ex: ["26/12", "27/12"]
 }
 
 export interface DailyStockSummary {
-  hadBefore: number; // Quantas peças tinha antes do dia
-  soldCount: number; // Quantas peças saíram nas vendas do dia
-  restockedCount: number; // Quantas peças entraram por recompra no dia
-  remainingCount: number; // Quantas peças sobraram no estoque ao fim do dia
+  hadBefore: number;
+  soldCount: number;
+  restockedCount: number;
+  remainingCount: number;
   soldFlavors: DailySoldFlavorRow[];
 }
 
-export interface DailyCashSummary {
-  dateKey: string; // YYYY-MM-DD
-  dateLabel: string; // DD/MM/YYYY
+export interface ContinuousCashSummary {
+  periodStartAt: string; // ISO
+  periodEndAt: string; // ISO
+  hasPreviousClosing: boolean;
+  periodStartLabel: string; // Ex: "26/12 às 16:00" ou "Hoje (26/12) às 00:00"
+  periodShortLabel: string; // Ex: "26/12 16:00 → Agora"
+  accumulatedDaysCount: number; // Quantos dias distintos existem entre início e fim
+  spansMultipleDays: boolean;
+  dateKey: string; // Dia final (YYYY-MM-DD)
+  dateLabel: string; // Dia final (DD/MM/YYYY)
+  dayGroups: DailyCashDayGroup[];
   sales: DailyCashSaleRow[];
   totalOrdersCount: number;
   totalPodsSold: number;
@@ -91,9 +125,12 @@ export interface DailyCashSummary {
 export interface CashClosingRecord {
   id: string;
   companyId: string;
-  dateKey: string; // YYYY-MM-DD
+  dateKey: string; // YYYY-MM-DD do fechamento
   dateLabel: string; // DD/MM/YYYY
-  closedAt: string; // ISO
+  periodStartAt?: string; // ISO de início do turno/período
+  periodLabel?: string; // Ex: "26/12 16:00 → 27/12 20:15"
+  dayBreakdown?: CashClosingDayBreakdown[];
+  closedAt: string; // ISO exato do fechamento (âncora do próximo fechamento!)
   closedBy: string;
   ordersCount: number;
   podsSold: number;
@@ -114,7 +151,6 @@ export interface CashClosingRecord {
   difference: number;
   status: CashClosingStatus;
   notes: string;
-  // Snapshot de estoque no fechamento
   stockHadBefore?: number;
   stockSoldCount?: number;
   stockRemainingCount?: number;
@@ -126,25 +162,49 @@ export function getTodaySaoPauloDateKey(): string {
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
 }
 
+export function getTodaySaoPauloStartISO(): string {
+  return `${getTodaySaoPauloDateKey()}T00:00:00-03:00`;
+}
+
 export function formatDateKeyToBR(dateKey: string): string {
   if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || "—";
   const [y, m, d] = dateKey.split("-");
   return `${d}/${m}/${y}`;
 }
 
-export function shiftDateKey(dateKey: string, deltaDays: number): string {
-  const [y, m, d] = dateKey.split("-").map(Number);
-  const dt = new Date(y, (m || 1) - 1, (d || 1) + deltaDays, 12, 0, 0);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+export function formatDateKeyShortBR(dateKey: string): string {
+  if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || "—";
+  const [, m, d] = dateKey.split("-");
+  return `${d}/${m}`;
 }
 
-function getOrderDateKeySP(rawDate?: string | null): { dateKey: string; timeStr: string } | null {
+export function formatIsoToShortSP(iso: string): string {
+  const p = getSaoPauloDateParts(iso);
+  const dd = String(p.day).padStart(2, "0");
+  const mm = String(p.month).padStart(2, "0");
+  const hh = String(p.hour).padStart(2, "0");
+  const mi = String(p.minute).padStart(2, "0");
+  return `${dd}/${mm} ${hh}:${mi}`;
+}
+
+function getDatePartsSP(rawDate?: string | null): {
+  dateKey: string;
+  dateShort: string;
+  timeStr: string;
+  ms: number;
+} | null {
   if (!rawDate) return null;
-  const p = getSaoPauloDateParts(rawDate);
-  if (!p || !Number.isFinite(p.year)) return null;
+  const d =
+    typeof rawDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? new Date(`${rawDate}T12:00:00-03:00`)
+      : new Date(rawDate);
+  const ms = d.getTime();
+  if (!Number.isFinite(ms)) return null;
+  const p = getSaoPauloDateParts(d);
   const dateKey = `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+  const dateShort = `${String(p.day).padStart(2, "0")}/${String(p.month).padStart(2, "0")}`;
   const timeStr = `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
-  return { dateKey, timeStr };
+  return { dateKey, dateShort, timeStr, ms };
 }
 
 function normalizeStr(val?: string | null): string {
@@ -158,6 +218,20 @@ function normalizeStr(val?: string | null): string {
 
 function buildFlavorMatchKey(brand?: string | null, model?: string | null, flavor?: string | null): string {
   return `${normalizeStr(brand)}|${normalizeStr(model)}|${normalizeStr(flavor)}`;
+}
+
+function classifyMethodString(rawMethod?: string | null): { bucket: CashPaymentBucket; label: string } {
+  const m = String(rawMethod || "PIX").toUpperCase();
+  if (m.includes("DINHEIRO") || m.includes("CASH") || m.includes("ESPÉCIE") || m.includes("ESPECIE")) {
+    return { bucket: "DINHEIRO", label: "DINHEIRO" };
+  }
+  if (m.includes("CART") || m.includes("CRED") || m.includes("DEB") || m.includes("MAQUIN") || m.includes("LINK")) {
+    return { bucket: "CARTAO", label: "CARTÃO" };
+  }
+  if (m.includes("PIX")) {
+    return { bucket: "PIX", label: "PIX" };
+  }
+  return { bucket: "OUTRO", label: m || "OUTRO" };
 }
 
 function classifyPaymentBucket(order: any): {
@@ -176,42 +250,15 @@ function classifyPaymentBucket(order: any): {
     };
   }
 
-  const display = getOrderDisplayPaymentMethod(order).toUpperCase();
-
   if (isOrderFiado(order)) {
     const info = extractFiadoInfo(order);
-    const paidM = (info.paidMethod || "PIX").toUpperCase();
-    if (paidM.includes("DINHEIRO") || paidM.includes("ESPÉCIE") || paidM.includes("ESPECIE")) {
-      return { bucket: "DINHEIRO", label: "FIADO · DINHEIRO", isFiadoPending: false, fiadoUpfrontPaid: 0 };
-    }
-    if (paidM.includes("CART") || paidM.includes("CRED") || paidM.includes("DEB")) {
-      return { bucket: "CARTAO", label: "FIADO · CARTÃO", isFiadoPending: false, fiadoUpfrontPaid: 0 };
-    }
-    return { bucket: "PIX", label: "FIADO · PIX", isFiadoPending: false, fiadoUpfrontPaid: 0 };
+    const { bucket, label } = classifyMethodString(info.paidMethod || "PIX");
+    return { bucket, label: `FIADO · ${label}`, isFiadoPending: false, fiadoUpfrontPaid: 0 };
   }
 
-  if (display.includes("DINHEIRO") || display.includes("CASH") || display.includes("ESPÉCIE") || display.includes("ESPECIE")) {
-    return { bucket: "DINHEIRO", label: "DINHEIRO", isFiadoPending: false, fiadoUpfrontPaid: 0 };
-  }
-  if (
-    display.includes("CART") ||
-    display.includes("CRED") ||
-    display.includes("DEB") ||
-    display.includes("MAQUIN") ||
-    display.includes("LINK")
-  ) {
-    return { bucket: "CARTAO", label: "CARTÃO", isFiadoPending: false, fiadoUpfrontPaid: 0 };
-  }
-  if (display.includes("PIX")) {
-    return { bucket: "PIX", label: "PIX", isFiadoPending: false, fiadoUpfrontPaid: 0 };
-  }
-
-  return {
-    bucket: "OUTRO",
-    label: display || "OUTRO",
-    isFiadoPending: false,
-    fiadoUpfrontPaid: 0,
-  };
+  const display = getOrderDisplayPaymentMethod(order);
+  const { bucket, label } = classifyMethodString(display);
+  return { bucket, label, isFiadoPending: false, fiadoUpfrontPaid: 0 };
 }
 
 function summarizeOrderItems(order: any): { summary: string; podsCount: number; prodRevenue: number } {
@@ -274,33 +321,57 @@ function parseRepurchaseMetaItems(repurchase: any): Array<{ brand: string; model
         }));
       }
     } catch {
-      // ignore invalid meta
+      // ignore
     }
   }
   return [];
 }
 
+function diffDaysBetweenKeys(startKey: string, endKey: string): number {
+  const [sy, sm, sd] = startKey.split("-").map(Number);
+  const [ey, em, ed] = endKey.split("-").map(Number);
+  const s = Date.UTC(sy, (sm || 1) - 1, sd || 1);
+  const e = Date.UTC(ey, (em || 1) - 1, ed || 1);
+  return Math.max(0, Math.round((e - s) / 86400000));
+}
+
 /**
- * Monta o resumo completo de caixa + conferência de estoque de um dia específico (America/Sao_Paulo).
+ * Monta o resumo contínuo do caixa e estoque em aberto desde o último fechamento até agora.
+ * - Se não houver fechamento anterior, começa às 00:00 de hoje (America/Sao_Paulo).
+ * - Se houver fechamento anterior (ex: ontem às 22h ou hoje às 16h), pega TUDO após `lastClosing.closedAt`.
  */
-export function buildDailyCashSummary(params: {
-  dateKey: string;
+export function buildContinuousCashSummary(params: {
+  lastClosing?: CashClosingRecord | null;
   orders: any[];
   products?: any[];
   repurchases?: any[];
   partnerTransactions?: any[];
   officialRealCash: number;
-}): DailyCashSummary {
+  nowIso?: string;
+}): ContinuousCashSummary {
   const {
-    dateKey,
+    lastClosing = null,
     orders = [],
     products = [],
     repurchases = [],
     partnerTransactions = [],
     officialRealCash = 0,
+    nowIso = new Date().toISOString(),
   } = params;
 
-  // ── 1. Estoque Atual (base para conferência física) ──
+  const hasPreviousClosing = Boolean(lastClosing?.closedAt);
+  const periodStartAt = hasPreviousClosing ? lastClosing!.closedAt : getTodaySaoPauloStartISO();
+  const periodEndAt = nowIso;
+
+  const startParts = getDatePartsSP(periodStartAt)!;
+  const endParts = getDatePartsSP(periodEndAt)!;
+  const startMs = startParts.ms;
+  const endMs = endParts.ms;
+
+  const isInPeriod = (ms: number) =>
+    hasPreviousClosing ? ms > startMs && ms <= endMs : ms >= startMs && ms <= endMs;
+
+  // ── 1. Estoque Atual (base real da prateleira) ──
   let currentTotalStock = 0;
   const stockByProductId = new Map<string, number>();
   const stockByFlavorKey = new Map<string, number>();
@@ -314,19 +385,15 @@ export function buildDailyCashSummary(params: {
     const st = Math.max(0, Number(p.stock) || 0);
     currentTotalStock += st;
 
-    if (p.id) {
-      stockByProductId.set(String(p.id), st);
-    }
+    if (p.id) stockByProductId.set(String(p.id), st);
     const fKey = buildFlavorMatchKey(p.brand, p.name, p.flavor);
     stockByFlavorKey.set(fKey, (stockByFlavorKey.get(fKey) || 0) + st);
   }
 
-  // ── 2. Processar pedidos do dia + vendas posteriores ao dateKey (para reconstruir estoque de dias passados) ──
+  // ── 2. Pedidos dentro do período contínuo + fiados antigos quitados neste período ──
   const sales: DailyCashSaleRow[] = [];
   let totalPodsSold = 0;
-  let soldAfterDateTotal = 0;
-  const soldAfterByFlavorKey = new Map<string, number>();
-  const soldOnDayMap = new Map<
+  const soldOnPeriodMap = new Map<
     string,
     {
       key: string;
@@ -335,6 +402,7 @@ export function buildDailyCashSummary(params: {
       flavor: string;
       productId?: string;
       qtySold: number;
+      datesSet: Set<string>;
     }
   >();
 
@@ -364,33 +432,73 @@ export function buildDailyCashSummary(params: {
     }
 
     const rawDate = order.created_at || order.date;
-    const sp = getOrderDateKeySP(rawDate);
+    const sp = getDatePartsSP(rawDate);
     if (!sp) continue;
 
-    // Vendas posteriores ao dia selecionado (usadas para reconstruir estoque exato de dias anteriores)
-    if (sp.dateKey > dateKey) {
-      const items = Array.isArray(order.items) ? order.items : [];
-      if (items.length === 0) {
-        soldAfterDateTotal += 1;
-      } else {
-        for (const it of items) {
-          const qty = Number(it?.quantity) || 1;
-          soldAfterDateTotal += qty;
-          const fk = buildFlavorMatchKey(it?.brand, it?.name, it?.flavor);
-          soldAfterByFlavorKey.set(fk, (soldAfterByFlavorKey.get(fk) || 0) + qty);
+    const createdInPeriod = isInPeriod(sp.ms);
+
+    // Caso especial: fiado criado ANTES do último fechamento, mas PAGO dentro deste período
+    if (!createdInPeriod) {
+      if (isOrderFiado(order) && !isOrderFiadoPending(order)) {
+        const fiadoInfo = extractFiadoInfo(order);
+        if (fiadoInfo.paidAt) {
+          const paidSp = getDatePartsSP(fiadoInfo.paidAt);
+          if (paidSp && isInPeriod(paidSp.ms)) {
+            const { summary, prodRevenue } = summarizeOrderItems(order);
+            const settledAmount = Number(
+              Math.max(0, prodRevenue - (fiadoInfo.upfrontPaid || 0)).toFixed(2)
+            );
+            const { bucket, label } = classifyMethodString(fiadoInfo.paidMethod || "PIX");
+
+            expectedSalesCashTotal += settledAmount;
+            if (bucket === "PIX") {
+              pixTotal += settledAmount;
+              pixCount += 1;
+            } else if (bucket === "DINHEIRO") {
+              dinheiroTotal += settledAmount;
+              dinheiroCount += 1;
+            } else if (bucket === "CARTAO") {
+              cartaoTotal += settledAmount;
+              cartaoCount += 1;
+            } else {
+              outroTotal += settledAmount;
+              outroCount += 1;
+            }
+
+            sales.push({
+              id: `${order.id}_fiado_paid`,
+              dateKey: paidSp.dateKey,
+              dateShort: paidSp.dateShort,
+              timeStr: paidSp.timeStr,
+              createdAt: fiadoInfo.paidAt,
+              eventMs: paidSp.ms,
+              clientName: String(order.client_name || "Cliente sem nome").trim(),
+              clientPhone: String(order.client_phone || "").trim(),
+              itemsSummary: `Quitação fiado (${sp.dateShort}) · ${summary}`,
+              podsCount: 0, // Não desconta do estoque de novo (saiu no dia da venda)
+              paymentMethodLabel: `FIADO PAGO · ${label}`,
+              paymentBucket: bucket,
+              productsAmount: settledAmount,
+              shippingFee: 0,
+              isNational: false,
+              totalCharged: settledAmount,
+              expectedInCash: settledAmount,
+              isFiadoPending: false,
+              isPriorFiadoSettlement: true,
+              fiadoUpfrontPaid: 0,
+            });
+          }
         }
       }
       continue;
     }
-
-    if (sp.dateKey !== dateKey) continue;
 
     const isNational = isOrderNational(order);
     const shippingFee = Number((parseFloat(order.shipping_fee || 0) || 0).toFixed(2));
     const { summary, podsCount, prodRevenue } = summarizeOrderItems(order);
     const { bucket, label, isFiadoPending, fiadoUpfrontPaid } = classifyPaymentBucket(order);
 
-    // Agrupar sabores que saíram no dia
+    // Agrupar sabores que saíram no período
     const items = Array.isArray(order.items) ? order.items : [];
     for (const it of items) {
       const qty = Number(it?.quantity) || 1;
@@ -398,20 +506,22 @@ export function buildDailyCashSummary(params: {
       const model = String(it?.name || it?.product_name || "Produto").trim();
       const flavor = String(it?.flavor || "Padrão").trim();
       const fk = buildFlavorMatchKey(brand, model, flavor);
-      const existing = soldOnDayMap.get(fk);
+      const existing = soldOnPeriodMap.get(fk);
       if (existing) {
         existing.qtySold += qty;
+        existing.datesSet.add(sp.dateShort);
         if (!existing.productId && (it?.product_id || it?.id)) {
           existing.productId = String(it.product_id || it.id);
         }
       } else {
-        soldOnDayMap.set(fk, {
+        soldOnPeriodMap.set(fk, {
           key: fk,
           brand,
           model,
           flavor,
           productId: it?.product_id || it?.id ? String(it.product_id || it.id) : undefined,
           qtySold: qty,
+          datesSet: new Set([sp.dateShort]),
         });
       }
     }
@@ -463,8 +573,11 @@ export function buildDailyCashSummary(params: {
 
     sales.push({
       id: String(order.id || `sale_${sales.length}`),
+      dateKey: sp.dateKey,
+      dateShort: sp.dateShort,
       timeStr: sp.timeStr,
       createdAt: String(rawDate || ""),
+      eventMs: sp.ms,
       clientName: String(order.client_name || "Cliente sem nome").trim(),
       clientPhone: String(order.client_phone || "").trim(),
       itemsSummary: summary,
@@ -481,76 +594,70 @@ export function buildDailyCashSummary(params: {
     });
   }
 
-  sales.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  sales.sort((a, b) => b.eventMs - a.eventMs);
 
-  // ── 3. Recompras do dia e posteriores ao dateKey ──
+  // ── 3. Agrupar vendas por dia (com descrição clara ex: "26/12 (após 16:00)") ──
+  const groupMap = new Map<string, DailyCashDayGroup>();
+  for (const sale of sales) {
+    let g = groupMap.get(sale.dateKey);
+    if (!g) {
+      const isStartDayWithPriorClose = hasPreviousClosing && sale.dateKey === startParts.dateKey;
+      g = {
+        dateKey: sale.dateKey,
+        dateLabel: sale.dateShort,
+        fullDateLabel: formatDateKeyToBR(sale.dateKey),
+        subtitle: isStartDayWithPriorClose ? `após ${startParts.timeStr}` : undefined,
+        ordersCount: 0,
+        podsSold: 0,
+        cashTotal: 0,
+        sales: [],
+      };
+      groupMap.set(sale.dateKey, g);
+    }
+    g.ordersCount += 1;
+    g.podsSold += sale.podsCount;
+    g.cashTotal = Number((g.cashTotal + sale.expectedInCash).toFixed(2));
+    g.sales.push(sale);
+  }
+  const dayGroups = Array.from(groupMap.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+  // ── 4. Recompras dentro do período (usa created_at para respeitar hora exata) ──
   let dayRepurchasesTotal = 0;
-  let restockedOnDayTotal = 0;
-  let restockedAfterDateTotal = 0;
-  const restockedOnDayByFlavor = new Map<string, number>();
-  const restockedAfterByFlavor = new Map<string, number>();
+  let restockedInPeriodTotal = 0;
+  const restockedInPeriodByFlavor = new Map<string, number>();
 
   for (const r of repurchases) {
     if (!r) continue;
-    const rawDate = r.purchase_date || r.created_at;
-    const sp = getOrderDateKeySP(rawDate);
-    if (!sp) continue;
+    const rawDate = r.created_at || r.purchase_date;
+    const sp = getDatePartsSP(rawDate);
+    if (!sp || !isInPeriod(sp.ms)) continue;
+
+    const prodAmt = parseFloat(r.stock_purchase_amount || 0) || 0;
+    const freightAmt = parseFloat(r.freight_amount || 0) || 0;
+    dayRepurchasesTotal += prodAmt + freightAmt;
 
     const metaItems = parseRepurchaseMetaItems(r);
-    const totalQtyInRep = metaItems.reduce((s, it) => s + (it.qty || 0), 0);
-
-    if (sp.dateKey > dateKey) {
-      restockedAfterDateTotal += totalQtyInRep;
-      for (const it of metaItems) {
-        const fk = buildFlavorMatchKey(it.brand, it.model, it.flavor);
-        restockedAfterByFlavor.set(fk, (restockedAfterByFlavor.get(fk) || 0) + (it.qty || 0));
-      }
-      continue;
-    }
-
-    if (sp.dateKey === dateKey) {
-      const prodAmt = parseFloat(r.stock_purchase_amount || 0) || 0;
-      const freightAmt = parseFloat(r.freight_amount || 0) || 0;
-      dayRepurchasesTotal += prodAmt + freightAmt;
-      restockedOnDayTotal += totalQtyInRep;
-      for (const it of metaItems) {
-        const fk = buildFlavorMatchKey(it.brand, it.model, it.flavor);
-        restockedOnDayByFlavor.set(fk, (restockedOnDayByFlavor.get(fk) || 0) + (it.qty || 0));
-      }
+    for (const it of metaItems) {
+      restockedInPeriodTotal += it.qty || 0;
+      const fk = buildFlavorMatchKey(it.brand, it.model, it.flavor);
+      restockedInPeriodByFlavor.set(fk, (restockedInPeriodByFlavor.get(fk) || 0) + (it.qty || 0));
     }
   }
 
-  // Reconstrução exata do estoque ao fim do dia e antes do dia
-  const remainingCount = Math.max(0, currentTotalStock + soldAfterDateTotal - restockedAfterDateTotal);
-  const hadBefore = Math.max(0, remainingCount + totalPodsSold - restockedOnDayTotal);
+  // Estoque do período contínuo (Agora = currentTotalStock; Tinha = o que havia no último fechamento)
+  const remainingCount = currentTotalStock;
+  const hadBefore = Math.max(0, remainingCount + totalPodsSold - restockedInPeriodTotal);
 
-  const soldFlavors: DailySoldFlavorRow[] = Array.from(soldOnDayMap.values())
+  const soldFlavors: DailySoldFlavorRow[] = Array.from(soldOnPeriodMap.values())
     .map((entry) => {
-      let currentFlavorStock: number | null = null;
+      let rem: number | null = null;
       if (stockByFlavorKey.has(entry.key)) {
-        currentFlavorStock = stockByFlavorKey.get(entry.key)!;
+        rem = stockByFlavorKey.get(entry.key)!;
       } else if (entry.productId && stockByProductId.has(entry.productId)) {
-        currentFlavorStock = stockByProductId.get(entry.productId)!;
+        rem = stockByProductId.get(entry.productId)!;
       }
-
-      if (currentFlavorStock === null) {
-        return {
-          key: entry.key,
-          brand: entry.brand,
-          model: entry.model,
-          flavor: entry.flavor,
-          qtySold: entry.qtySold,
-          remainingStock: null,
-          hadBefore: null,
-        };
-      }
-
-      const soldAfterFlavor = soldAfterByFlavorKey.get(entry.key) || 0;
-      const restockedAfterFlavor = restockedAfterByFlavor.get(entry.key) || 0;
-      const restockedDayFlavor = restockedOnDayByFlavor.get(entry.key) || 0;
-
-      const rem = Math.max(0, currentFlavorStock + soldAfterFlavor - restockedAfterFlavor);
-      const before = Math.max(0, rem + entry.qtySold - restockedDayFlavor);
+      const restockedDayFlavor = restockedInPeriodByFlavor.get(entry.key) || 0;
+      const before = rem !== null ? Math.max(0, rem + entry.qtySold - restockedDayFlavor) : null;
 
       return {
         key: entry.key,
@@ -560,17 +667,18 @@ export function buildDailyCashSummary(params: {
         qtySold: entry.qtySold,
         remainingStock: rem,
         hadBefore: before,
+        datesShort: Array.from(entry.datesSet),
       };
     })
     .sort((a, b) => b.qtySold - a.qtySold || a.model.localeCompare(b.model));
 
-  // ── 4. Saídas operacionais do dia ──
+  // ── 5. Saídas operacionais no período ──
   let dayExpensesTotal = 0;
   for (const tx of partnerTransactions) {
     if (!tx) continue;
-    const rawDate = tx.date || tx.created_at;
-    const sp = getOrderDateKeySP(rawDate);
-    if (!sp || sp.dateKey !== dateKey) continue;
+    const rawDate = tx.created_at || tx.date;
+    const sp = getDatePartsSP(rawDate);
+    if (!sp || !isInPeriod(sp.ms)) continue;
     const amt = parseFloat(tx.amount || 0) || 0;
     if (amt <= 0) continue;
     const destCat = String(tx.destination_category || "").toUpperCase();
@@ -589,9 +697,29 @@ export function buildDailyCashSummary(params: {
   const roundedRep = Number(dayRepurchasesTotal.toFixed(2));
   const roundedExp = Number(dayExpensesTotal.toFixed(2));
 
+  const dayDiff = diffDaysBetweenKeys(startParts.dateKey, endParts.dateKey);
+  const accumulatedDaysCount = dayDiff + 1;
+  const spansMultipleDays = dayGroups.length > 1 || (hasPreviousClosing && dayDiff >= 1);
+
+  const periodStartLabel = hasPreviousClosing
+    ? `${startParts.dateShort} às ${startParts.timeStr}`
+    : `Hoje (${endParts.dateShort}) desde 00:00`;
+
+  const periodShortLabel = hasPreviousClosing
+    ? `${startParts.dateShort} ${startParts.timeStr} → Agora`
+    : `${endParts.dateShort} 00:00 → Agora`;
+
   return {
-    dateKey,
-    dateLabel: formatDateKeyToBR(dateKey),
+    periodStartAt,
+    periodEndAt,
+    hasPreviousClosing,
+    periodStartLabel,
+    periodShortLabel,
+    accumulatedDaysCount,
+    spansMultipleDays,
+    dateKey: endParts.dateKey,
+    dateLabel: formatDateKeyToBR(endParts.dateKey),
+    dayGroups,
     sales,
     totalOrdersCount: sales.length,
     totalPodsSold,
@@ -614,7 +742,7 @@ export function buildDailyCashSummary(params: {
     stock: {
       hadBefore,
       soldCount: totalPodsSold,
-      restockedCount: restockedOnDayTotal,
+      restockedCount: restockedInPeriodTotal,
       remainingCount,
       soldFlavors,
     },
@@ -653,7 +781,9 @@ export async function fetchCashClosings(companyId?: string): Promise<CashClosing
       .limit(1);
 
     if (!error && data && data.length > 0 && Array.isArray(data[0].items)) {
-      const records = data[0].items as CashClosingRecord[];
+      const records = (data[0].items as CashClosingRecord[]).sort((a, b) =>
+        String(b.closedAt || "").localeCompare(String(a.closedAt || ""))
+      );
       saveLocalClosings(records, targetCompanyId);
       return records;
     }
@@ -667,7 +797,9 @@ export async function fetchCashClosings(companyId?: string): Promise<CashClosing
         .limit(1);
 
       if (legacyData && legacyData.length > 0 && Array.isArray(legacyData[0].items)) {
-        const records = legacyData[0].items as CashClosingRecord[];
+        const records = (legacyData[0].items as CashClosingRecord[]).sort((a, b) =>
+          String(b.closedAt || "").localeCompare(String(a.closedAt || ""))
+        );
         saveLocalClosings(records, targetCompanyId);
         return records;
       }
@@ -676,7 +808,9 @@ export async function fetchCashClosings(companyId?: string): Promise<CashClosing
     console.warn("[CashClosing] Erro ao buscar histórico no Supabase (usando cache local):", err);
   }
 
-  return getLocalClosings(targetCompanyId);
+  return getLocalClosings(targetCompanyId).sort((a, b) =>
+    String(b.closedAt || "").localeCompare(String(a.closedAt || ""))
+  );
 }
 
 async function persistCashClosings(
@@ -725,19 +859,25 @@ async function persistCashClosings(
 }
 
 export async function saveCashClosingRecord(
-  recordInput: Omit<CashClosingRecord, "id" | "closedAt" | "status" | "difference">,
+  recordInput: Omit<CashClosingRecord, "id" | "closedAt" | "status" | "difference" | "periodLabel">,
   companyId?: string
 ): Promise<{ records: CashClosingRecord[]; saved: CashClosingRecord; synced: boolean; error?: string }> {
   const targetCompanyId = companyId || recordInput.companyId || DEFAULT_COMPANY_ID;
+  const closedAt = new Date().toISOString();
   const difference = Number((recordInput.countedCashTotal - recordInput.referenceExpected).toFixed(2));
   const status: CashClosingStatus =
     Math.abs(difference) < 0.01 ? "BATIDO" : difference < 0 ? "QUEBRA" : "SOBRA";
+
+  const periodLabel = recordInput.periodStartAt
+    ? `${formatIsoToShortSP(recordInput.periodStartAt)} → ${formatIsoToShortSP(closedAt)}`
+    : `${recordInput.dateLabel}`;
 
   const saved: CashClosingRecord = {
     ...recordInput,
     companyId: targetCompanyId,
     id: `cc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    closedAt: new Date().toISOString(),
+    closedAt,
+    periodLabel,
     difference: Math.abs(difference) < 0.01 ? 0 : difference,
     status,
   };
