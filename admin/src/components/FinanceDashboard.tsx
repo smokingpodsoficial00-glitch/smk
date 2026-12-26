@@ -1250,6 +1250,7 @@ export default function FinanceDashboard({
 
   // Fechamento de Caixa Diário & Histórico (Isolado do Caixa Real Oficial)
   const [isCashClosingModalOpen, setIsCashClosingModalOpen] = useState(false);
+  const [isCashClosingSaleModalOpen, setIsCashClosingSaleModalOpen] = useState(false);
 
   // Metas Semanais (4 Semanas do Ciclo 14 -> 13)
   const [weeklyGoalsConfig, setWeeklyGoalsConfig] = useState<WeeklyGoalsConfig>(() =>
@@ -6531,6 +6532,19 @@ export default function FinanceDashboard({
         repurchases={repurchases}
         partnerTransactions={partnerTransactions}
         officialRealCash={realCash}
+        onOpenRegisterSale={() => setIsCashClosingSaleModalOpen(true)}
+      />
+
+      {/* Modal de Registro de Venda Rápida direto do Fechamento de Caixa */}
+      <ManualSaleModal
+        isOpen={isCashClosingSaleModalOpen}
+        onClose={() => setIsCashClosingSaleModalOpen(false)}
+        defaultIsNational={false}
+        onSaleSuccess={() => {
+          setIsCashClosingSaleModalOpen(false);
+          invalidateFinanceCache(targetCompanyId);
+          fetchFinanceData(false);
+        }}
       />
 
       {/* Modal de Registro de Venda Manual com Suporte a Envio Nacional */}
