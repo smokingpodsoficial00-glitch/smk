@@ -13,66 +13,17 @@ function useStoreLinks() {
   const { config } = useStoreConfig();
   const isOfficialSmokingPods = isOfficialSmokingPodsConfig(config);
 
-  const vipGroupUrl = (config as any)?.vip_group_url || (isOfficialSmokingPods ? "https://chat.whatsapp.com/Bk2rFAAgHlvKgc8pQANqYg" : "");
   const rawPhone = config?.whatsapp_number?.replace(/\D/g, "") || "";
   const whatsappNumber = rawPhone.length >= 10 ? (rawPhone.startsWith("55") ? rawPhone : `55${rawPhone}`) : null;
 
-  const indicateUrl = whatsappNumber
-    ? `https://wa.me/${whatsappNumber}?text=${encodeURIComponent("Quero 5 reais off, tô indicando 5 amigos")}`
-    : "#";
   const wholesaleUrl = isOfficialSmokingPods && whatsappNumber
     ? `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(WHOLESALE_MESSAGE)}`
     : null;
 
-  return { isOfficialSmokingPods, vipGroupUrl, indicateUrl, wholesaleUrl };
+  return { isOfficialSmokingPods, wholesaleUrl };
 }
 
-/* ───────────────────────── Slide 1: Black Friday (Canva) ───────────────────────── */
-function BlackFridaySlide({
-  vipGroupUrl,
-  indicateUrl,
-  blockClick,
-}: {
-  vipGroupUrl: string;
-  indicateUrl: string;
-  blockClick: () => boolean;
-}) {
-  const guard = (e: React.MouseEvent) => {
-    if (blockClick()) e.preventDefault();
-  };
-  return (
-    <div className="relative w-full h-full">
-      <img
-        src="/black-friday-banner.jpg"
-        alt="Black Friday Smoking Pods"
-        draggable={false}
-        className="w-full h-full object-cover block select-none pointer-events-none"
-      />
-      <a
-        href={vipGroupUrl}
-        onClick={guard}
-        target="_blank"
-        rel="noopener noreferrer"
-        draggable={false}
-        className="absolute left-[43%] top-[43%] w-[26.5%] h-[13.5%] rounded-full cursor-pointer transition-all duration-200 hover:ring-2 hover:ring-emerald-400/80 hover:bg-emerald-500/10 active:scale-95 z-20"
-        title="Entrar no Grupo VIP do WhatsApp"
-        aria-label="Entrar no Grupo VIP"
-      />
-      <a
-        href={indicateUrl}
-        onClick={guard}
-        target="_blank"
-        rel="noopener noreferrer"
-        draggable={false}
-        className="absolute left-[43%] top-[56.5%] w-[26.5%] h-[13.5%] rounded-full cursor-pointer transition-all duration-200 hover:ring-2 hover:ring-emerald-400/80 hover:bg-emerald-500/10 active:scale-95 z-20"
-        title="Indicar amigos e garantir R$ 5 OFF"
-        aria-label="Aqui para Indicar"
-      />
-    </div>
-  );
-}
-
-/* ───────────────────────── Slide 2: Smoking Atacado — Quer Revender? (Inspirado no estilo SMK, limpo e de alto impacto) ───────────────────────── */
+/* ───────────────────────── Banner: Smoking Atacado — Quer Revender? (Inspirado no estilo SMK, limpo e de alto impacto) ───────────────────────── */
 function WhatsAppIcon({ size }: { size: string }) {
   return (
     <svg
@@ -299,7 +250,7 @@ function ResellerSlide({
 
 /* ───────────────────────── Carrossel Principal (3,3s p/ esquerda + clique manual) ───────────────────────── */
 export function HeroCarousel() {
-  const { isOfficialSmokingPods, vipGroupUrl, indicateUrl, wholesaleUrl } = useStoreLinks();
+  const { isOfficialSmokingPods, wholesaleUrl } = useStoreLinks();
 
   const dragMovedRef = useRef(false);
   const blockClick = useCallback(() => dragMovedRef.current, []);
@@ -308,15 +259,11 @@ export function HeroCarousel() {
     if (!isOfficialSmokingPods) return [];
     return [
       {
-        key: "black-friday",
-        node: <BlackFridaySlide vipGroupUrl={vipGroupUrl} indicateUrl={indicateUrl} blockClick={blockClick} />,
-      },
-      {
         key: "revenda",
         node: <ResellerSlide wholesaleUrl={wholesaleUrl} blockClick={blockClick} />,
       },
     ];
-  }, [isOfficialSmokingPods, vipGroupUrl, indicateUrl, wholesaleUrl, blockClick]);
+  }, [isOfficialSmokingPods, wholesaleUrl, blockClick]);
 
   const count = slides.length;
   const hasLoop = count > 1;
