@@ -20,9 +20,8 @@ import {
   formatFollowUpSentLabel,
   REPLENISHMENT_COPY_VARIATIONS,
   getRandomVariationIndex,
-  formatFirstName,
+  getReplenishmentCopy,
   cleanTargetProductName,
-  DEFAULT_COMPANY_ID,
   normalizeFollowUpPhone,
   generateFollowUpMessage,
   resetClientLocksAndCooldown,
@@ -32,11 +31,18 @@ import {
 import { fetchLiveClients } from '@/lib/crm';
 import { runFollowUpsValidationSuite, type FollowUpsTestSuiteReport } from '@/lib/followUpsTester';
 import { useAuth } from '@/contexts/AuthContext';
+import { useStoreConfig } from '@/lib/useStoreConfig';
 import { NewFollowUpModal } from './NewFollowUpModal';
 import { supabase } from '@/lib/supabase';
 
 export function FollowUpsTab() {
   const { company } = useAuth();
+  const { config: storeConfig } = useStoreConfig(company?.id);
+  const tenantCopyCtx = {
+    companyId: company?.id,
+    storeName: storeConfig?.store_name || company?.name,
+    storeSlug: storeConfig?.store_slug,
+  };
   const [followUps, setFollowUps] = useState<FollowUpItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSyncingEngine, setIsSyncingEngine] = useState(false);
@@ -105,7 +111,12 @@ export function FollowUpsTab() {
     if (isFollowUpDispatchBusy()) return;
 
     const seq = ++loadSeqRef.current;
-    const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
+    const targetCompanyId = company?.id;
+    if (!targetCompanyId) {
+      setFollowUps([]);
+      setLoading(false);
+      return;
+    }
     try {
       const liveClients = await fetchLiveClients(targetCompanyId);
       if (isFollowUpDispatchBusy()) return;
@@ -159,7 +170,8 @@ export function FollowUpsTab() {
   useEffect(() => {
     void loadDataRef.current();
 
-    const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
+    const targetCompanyId = company?.id;
+    if (!targetCompanyId) return;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const pollTimer = setInterval(() => {
       if (!isFollowUpDispatchBusy()) {
@@ -206,7 +218,8 @@ export function FollowUpsTab() {
     const timer = setInterval(() => {
       const nowMs = Date.now();
       setCountdownNowMs(nowMs);
-      const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
+      const targetCompanyId = company?.id;
+      if (!targetCompanyId) return;
       const reachedTrigger = followUps.some(f => {
         if (f.status !== 'pendente' || !f.scheduled_trigger_at) return false;
         const tMs = new Date(f.scheduled_trigger_at).getTime();
@@ -239,7 +252,8 @@ export function FollowUpsTab() {
 
   // Agendamento de Teste Rápido de 1 Minuto (60s) ao vivo
   const handleScheduleOneMinuteTest = async (item: FollowUpItem) => {
-    const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
+    const targetCompanyId = company?.id;
+    if (!targetCompanyId) return;
     const phoneClean = normalizeFollowUpPhone(item.client_phone);
     if (!phoneClean) return;
 
@@ -292,9 +306,10 @@ export function FollowUpsTab() {
 
   // Ações
   const handleSync21DaysEngine = async () => {
+    const targetCompanyId = company?.id;
+    if (!targetCompanyId) return;
     setIsSyncingEngine(true);
     setSyncEngineFeedback(null);
-    const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
     try {
       const liveClients = await fetchLiveClients(targetCompanyId);
       const res = await sync21DaysReplenishmentFollowUps(liveClients, targetCompanyId);
@@ -310,7 +325,8 @@ export function FollowUpsTab() {
   };
 
   const handleForceAutomaticSend = async (item: FollowUpItem, customTextOverride?: string) => {
-    const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
+    const targetCompanyId = company?.id;
+    if (!targetCompanyId) return;
     setSendingId(item.id);
     setSyncEngineFeedback(null);
 
@@ -352,7 +368,8 @@ export function FollowUpsTab() {
   };
 
   const handleDelete = async (item: FollowUpItem) => {
-    const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
+    const targetCompanyId = company?.id;
+    if (!targetCompanyId) return;
     const normPhone = normalizeFollowUpPhone(item.client_phone);
     setConfirmDeleteId(null);
     setDeletingId(item.id);
@@ -457,9 +474,10 @@ export function FollowUpsTab() {
           <button
             type="button"
             onClick={async () => {
+              if (!company?.id) return;
               setIsSyncingEngine(true);
               try {
-                const rep = await runFollowUpsValidationSuite(company?.id || DEFAULT_COMPANY_ID);
+                const rep = await runFollowUpsValidationSuite(company.id);
                 setTestReport(rep);
               } catch (err: any) {
                 alert(`Erro ao rodar validações: ${err?.message || err}`);
@@ -908,10 +926,13 @@ export function FollowUpsTab() {
                       onClick={() => {
                         const randIdx = getRandomVariationIndex();
                         setSelectedVariationIdx(randIdx);
-                        const v = REPLENISHMENT_COPY_VARIATIONS[randIdx];
-                        const newText = v.template
-                          .replace(/{{nome}}/gi, formatFirstName(editingItem.client_name))
-                          .replace(/{{produto}}/gi, cleanTargetProductName(editingItem.target_product, editingItem.target_flavor));
+                        const newText = getReplenishmentCopy(
+                          editingItem.client_name,
+                          randIdx,
+                          editingItem.target_product || 'pod',
+                          editingItem.target_flavor,
+                          tenantCopyCtx
+                        );
                         setEditedMessage(newText);
                       }}
                       className="px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/20 flex items-center gap-1 transition-all cursor-pointer"
@@ -929,9 +950,13 @@ export function FollowUpsTab() {
                       type="button"
                       onClick={() => {
                         setSelectedVariationIdx(i);
-                        const newText = v.template
-                          .replace(/{{nome}}/gi, formatFirstName(editingItem.client_name))
-                          .replace(/{{produto}}/gi, cleanTargetProductName(editingItem.target_product, editingItem.target_flavor));
+                        const newText = getReplenishmentCopy(
+                          editingItem.client_name,
+                          i,
+                          editingItem.target_product || 'pod',
+                          editingItem.target_flavor,
+                          tenantCopyCtx
+                        );
                         setEditedMessage(newText);
                       }}
                       className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${
@@ -992,8 +1017,8 @@ export function FollowUpsTab() {
                   <button
                     type="button"
                     onClick={async () => {
-                      if (!editingItem) return;
-                      const targetCompanyId = company?.id || DEFAULT_COMPANY_ID;
+                      if (!editingItem || !company?.id) return;
+                      const targetCompanyId = company.id;
                       const cleaned = editedMessage.trim();
                       await updateFollowUp(editingItem.id, {
                         custom_message: cleaned || null,
@@ -1001,7 +1026,11 @@ export function FollowUpsTab() {
                       }, targetCompanyId);
                       const updatedList = followUps.map(f => {
                         if (f.id !== editingItem.id) return f;
-                        const updatedMsg = cleaned || generateFollowUpMessage({ ...f, variation_index: selectedVariationIdx, custom_message: null });
+                        const updatedMsg = cleaned || generateFollowUpMessage(
+                          { ...f, variation_index: selectedVariationIdx, custom_message: null },
+                          undefined,
+                          tenantCopyCtx
+                        );
                         const phoneClean = normalizeFollowUpPhone(f.client_phone);
                         return {
                           ...f,

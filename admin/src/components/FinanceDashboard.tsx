@@ -1324,7 +1324,7 @@ export default function FinanceDashboard({
 
   // Folha de Pagamento Config
   const [payrollConfig, setPayrollConfig] = useState<PayrollConfig>(() =>
-    loadLocalPayrollConfig(company?.id || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5", [])
+    loadLocalPayrollConfig(company?.id, [])
   );
 
   // Raw Orders State (Preservado para contagem oficial de fiados pendentes e pedidos válidos)
@@ -1719,7 +1719,7 @@ export default function FinanceDashboard({
   }, [user?.id, company?.id, !!companyUser, authLoading]);
 
   // ── MOTOR FINANCEIRO UNIFICADO SMK (FONTE ÚNICA DA VERDADE) ──
-  const targetCompanyId = company?.id || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+  const targetCompanyId = company?.id || "";
   const wholesaleRealCash = isSmokingPodsOfficial ? (wholesaleKPIs?.realWholesaleCashBalance || 0) : 0;
   const unified = useMemo<UnifiedFinancialOverview>(() => {
     return calculateUnifiedFinancials({
@@ -4725,7 +4725,7 @@ export default function FinanceDashboard({
                                 <span className={`size-1.5 rounded-full ${
                                   isEntry ? "bg-emerald-400" : isRetirada ? "bg-rose-400" : isSalary ? "bg-emerald-300" : "bg-zinc-400"
                                 }`} />
-                                {tx.partner_name || "Smoking Pods"}
+                                {tx.partner_name || company?.name || "Empresa"}
                               </span>
                             </td>
                             <td className="py-3 px-4 text-white/70 max-w-[240px] truncate" title={tx.description}>

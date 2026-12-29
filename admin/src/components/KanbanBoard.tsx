@@ -130,14 +130,14 @@ export default function KanbanBoard() {
  .neq('client_phone', '__SYSTEM_SMK_BEST_SELLERS__')
  .order('created_at', { ascending: false });
 
- const isOfficialStore = !company?.id || company.id === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+ if (!company?.id) return;
 
- if (company?.id) {
+ const isOfficialStore = company.id === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+
  if (isOfficialStore) {
  query = query.or(`company_id.eq.${company.id},company_id.is.null`);
  } else {
  query = query.eq('company_id', company.id);
- }
  }
 
  const { data, error } = await query;

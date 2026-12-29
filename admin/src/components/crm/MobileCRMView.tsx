@@ -128,7 +128,8 @@ export function MobileCRMView({
       }, 300);
     };
 
-    const targetCompanyId = companyId || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const targetCompanyId = companyId || '';
+    if (!targetCompanyId) return;
     const channel = supabase
       .channel(`mobile_crm_${targetCompanyId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "smoking_orders" }, handleRealtimeChange)

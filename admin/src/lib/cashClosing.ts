@@ -20,7 +20,7 @@ import {
 import { isOrderNational, extractNationalInfo } from "@/lib/nationalSales";
 
 export const SYSTEM_CASH_CLOSING_KEY = "__SYSTEM_SMK_CASH_CLOSINGS__";
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 const LOCAL_STORAGE_PREFIX = "smk_cash_closings_v1_";
 
 export type CashPaymentBucket = "PIX" | "DINHEIRO" | "CARTAO" | "FIADO_PENDENTE" | "OUTRO";
@@ -884,7 +884,8 @@ function saveLocalClosings(records: CashClosingRecord[], companyId: string): voi
 }
 
 export async function fetchCashClosings(companyId?: string): Promise<CashClosingRecord[]> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return [];
   try {
     const { data, error } = await supabase
       .from("smoking_orders")
@@ -901,7 +902,7 @@ export async function fetchCashClosings(companyId?: string): Promise<CashClosing
       return records;
     }
 
-    if (!error && (!data || data.length === 0) && targetCompanyId === DEFAULT_COMPANY_ID) {
+    if (!error && (!data || data.length === 0) && targetCompanyId === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
       const { data: legacyData } = await supabase
         .from("smoking_orders")
         .select("id, items")
@@ -975,7 +976,10 @@ export async function saveCashClosingRecord(
   recordInput: Omit<CashClosingRecord, "id" | "closedAt" | "status" | "difference" | "periodLabel">,
   companyId?: string
 ): Promise<{ records: CashClosingRecord[]; saved: CashClosingRecord; synced: boolean; error?: string }> {
-  const targetCompanyId = companyId || recordInput.companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || recordInput.companyId || "").trim();
+  if (!targetCompanyId) {
+    throw new Error("Empresa não identificada na sessão para salvar fechamento de caixa.");
+  }
   const closedAt = new Date().toISOString();
   const difference = Number((recordInput.countedCashTotal - recordInput.referenceExpected).toFixed(2));
   const status: CashClosingStatus =
@@ -1011,7 +1015,10 @@ export async function deleteCashClosingRecord(
   recordId: string,
   companyId?: string
 ): Promise<{ records: CashClosingRecord[]; synced: boolean; error?: string }> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) {
+    return { records: [], synced: false, error: "Empresa não identificada na sessão." };
+  }
   const current = await fetchCashClosings(targetCompanyId);
   const next = current.filter((r) => r.id !== recordId);
   const res = await persistCashClosings(next, targetCompanyId);

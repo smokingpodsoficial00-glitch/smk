@@ -38,7 +38,7 @@ export function DashboardLayout() {
     return () => window.removeEventListener('open-manual-sale', handleOpenManualSale);
   }, []);
 
-  const isOfficial = !company?.id || company?.id === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+  const isOfficial = company?.id === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
   const displayName = isOfficial 
     ? 'Smoking Pods' 
     : (company?.name || config?.store_name || 'Minha Loja');
@@ -695,7 +695,7 @@ export function DashboardLayout() {
       <MobilePushSetupModal
         isOpen={mobilePushModalOpen}
         onClose={() => setMobilePushModalOpen(false)}
-        companyId={company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5'}
+        companyId={company?.id || ''}
         storeName={displayName}
       />
 

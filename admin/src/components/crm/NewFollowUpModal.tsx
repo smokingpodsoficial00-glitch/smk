@@ -11,6 +11,7 @@ import {
 } from '@/lib/followUps';
 import { fetchLiveClients, type RealClient } from '@/lib/crm';
 import { useAuth } from '@/contexts/AuthContext';
+import { useStoreConfig } from '@/lib/useStoreConfig';
 
 interface NewFollowUpModalProps {
   isOpen: boolean;
@@ -33,6 +34,7 @@ export function NewFollowUpModal({
   initialClient
 }: NewFollowUpModalProps) {
   const { company } = useAuth();
+  const { config: storeConfig } = useStoreConfig(company?.id);
 
   const [clients, setClients] = useState<RealClient[]>([]);
   const [clientSearch, setClientSearch] = useState('');
@@ -99,12 +101,21 @@ export function NewFollowUpModal({
     setScheduledDate(d.toISOString().split('T')[0]);
   };
 
-  const previewMessage = generateFollowUpMessage({
-    client_name: customName || selectedClient?.name || 'Cliente',
-    reason_category: reasonCategory,
-    reason_description: reasonDescription,
-    target_product: targetProduct,
-  });
+  const previewMessage = generateFollowUpMessage(
+    {
+      company_id: company?.id,
+      client_name: customName || selectedClient?.name || 'Cliente',
+      reason_category: reasonCategory,
+      reason_description: reasonDescription,
+      target_product: targetProduct,
+    },
+    undefined,
+    {
+      companyId: company?.id,
+      storeName: storeConfig?.store_name || company?.name,
+      storeSlug: storeConfig?.store_slug,
+    }
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -69,11 +69,14 @@ function getDefaultConfigForCompany(companyId: string, companyName?: string): St
   const name = companyName || "Minha Loja";
   return {
     ...DEFAULT_SMOKING_PODS_CONFIG,
-    id: `local-config-${companyId}`,
-    company_id: companyId,
+    id: companyId ? `local-config-${companyId}` : "local-config-unauthenticated",
+    company_id: companyId || undefined,
     store_name: name,
-    store_slug: name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)+/g, "") || "minha-loja",
+    store_slug: companyId
+      ? (name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)+/g, "") || "minha-loja")
+      : "",
     address: "",
+    origin_cep: "",
   };
 }
 
@@ -104,6 +107,9 @@ function notifyListeners(companyId?: string) {
 }
 
 function getLocalFallback(companyId: string, companyName?: string): StoreConfig {
+  if (!companyId) {
+    return getDefaultConfigForCompany("", companyName);
+  }
   try {
     const saved = localStorage.getItem(getStorageKey(companyId));
     if (saved) {
@@ -132,8 +138,11 @@ function saveLocalFallback(companyId: string, cfg: StoreConfig) {
 }
 
 export async function fetchStoreConfig(targetCompanyId?: string, targetCompanyName?: string): Promise<StoreConfig> {
+  const companyId = (targetCompanyId || (typeof window !== 'undefined' ? localStorage.getItem('smk_auth_company_id') : '') || '').trim();
+  if (!companyId) {
+    return getDefaultConfigForCompany("", targetCompanyName);
+  }
   const supabase = await getSupabase();
-  const companyId = targetCompanyId || (typeof window !== 'undefined' ? localStorage.getItem('smk_auth_company_id') : null) || OFFICIAL_SMOKING_PODS_COMPANY_ID;
   
   let mainConfig: StoreConfig | null = null;
 
@@ -217,10 +226,10 @@ export function useStoreConfig(companyIdOverride?: string) {
     authCompanyName = auth?.company?.name;
   } catch {}
 
-  const activeCompanyId = companyIdOverride || authCompanyId || (typeof window !== "undefined" ? localStorage.getItem("smk_auth_company_id") : null) || OFFICIAL_SMOKING_PODS_COMPANY_ID;
+  const activeCompanyId = (companyIdOverride || authCompanyId || (typeof window !== "undefined" ? localStorage.getItem("smk_auth_company_id") : "") || "").trim();
 
   const [config, setConfig] = useState<StoreConfig>(() => {
-    return cachedConfigs.get(activeCompanyId) || getLocalFallback(activeCompanyId, authCompanyName);
+    return (activeCompanyId && cachedConfigs.get(activeCompanyId)) || getLocalFallback(activeCompanyId, authCompanyName);
   });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -228,6 +237,14 @@ export function useStoreConfig(companyIdOverride?: string) {
 
   useEffect(() => {
     let isMounted = true;
+
+    if (!activeCompanyId) {
+      setConfig(getLocalFallback("", authCompanyName));
+      setLoading(false);
+      return () => {
+        isMounted = false;
+      };
+    }
 
     // Resgata o cache da empresa ativa imediatamente
     const current = cachedConfigs.get(activeCompanyId) || getLocalFallback(activeCompanyId, authCompanyName);
@@ -263,6 +280,10 @@ export function useStoreConfig(companyIdOverride?: string) {
 
   const updateConfig = useCallback(
     async (updates: Partial<Omit<StoreConfig, "created_at" | "updated_at">>) => {
+      if (!activeCompanyId) {
+        setSaveStatus("error");
+        return false;
+      }
       setSaving(true);
       setSaveStatus("idle");
 
@@ -345,7 +366,11 @@ export function useStoreConfig(companyIdOverride?: string) {
       }
 
       setSaving(true);
-      const effectiveCompanyId = targetCompanyId || activeCompanyId;
+      const effectiveCompanyId = (targetCompanyId || activeCompanyId || "").trim();
+      if (!effectiveCompanyId) {
+        setSaving(false);
+        return { success: false, error: "Empresa não identificada na sessão." };
+      }
 
       try {
         const supabase = await getSupabase();

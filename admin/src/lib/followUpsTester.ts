@@ -13,7 +13,8 @@ import {
   REPLENISHMENT_CYCLE_DAYS,
   REPLENISHMENT_COPY_VARIATIONS,
   OFFICIAL_CATALOG_URL,
-  DEFAULT_COMPANY_ID,
+  OFFICIAL_SMOKING_PODS_COMPANY_ID,
+  getFollowUpCatalogUrl,
   type FollowUpItem
 } from './followUps';
 
@@ -44,7 +45,10 @@ export interface FollowUpsTestSuiteReport {
  * 4. Rotação Aleatória de Cópias Anti-Ban (distribuída entre clientes e no ciclo)
  * 5. Extração de Nome Formatado e Higienização de Produto/Sabor (sem 'pode ice mint')
  */
-export async function runFollowUpsValidationSuite(companyId = DEFAULT_COMPANY_ID): Promise<FollowUpsTestSuiteReport> {
+export async function runFollowUpsValidationSuite(companyId: string): Promise<FollowUpsTestSuiteReport> {
+  if (!companyId) {
+    throw new Error('companyId obrigatório para executar a bateria de validações.');
+  }
   console.log('🚀 [FollowUpsTester] Iniciando Bateria Oficial de 5 Validações de Recompra...');
   const results: FollowUpsTestResultItem[] = [];
 
@@ -228,8 +232,13 @@ export async function runFollowUpsValidationSuite(companyId = DEFAULT_COMPANY_ID
   // =========================================================================
   try {
     // 4.1 Validação do conjunto das 5 copies da Opção B
+    const expectedUrl = getFollowUpCatalogUrl({ companyId });
     const copiesValid = REPLENISHMENT_COPY_VARIATIONS.length === 5 &&
-      REPLENISHMENT_COPY_VARIATIONS.every(v => v.template.includes(OFFICIAL_CATALOG_URL));
+      REPLENISHMENT_COPY_VARIATIONS.every((_, idx) => {
+        const rendered = getReplenishmentCopy('Teste', idx, 'Pod', null, { companyId });
+        return expectedUrl ? rendered.includes(expectedUrl) : rendered.length > 20;
+      }) &&
+      getReplenishmentCopy('Teste', 0, 'Pod', null, { companyId: OFFICIAL_SMOKING_PODS_COMPANY_ID }).includes(OFFICIAL_CATALOG_URL);
 
     // 4.2 Simulação de forjamento aleatório para múltiplos clientes
     const generatedIndices = new Set<number>();
@@ -262,7 +271,7 @@ export async function runFollowUpsValidationSuite(companyId = DEFAULT_COMPANY_ID
 
     // 4.3 Mensagens curtas e consultivas (< 220 chars)
     const lengthsOk = REPLENISHMENT_COPY_VARIATIONS.every((_, idx) => {
-      const msg = getReplenishmentCopy('Eduardo Teste', idx, 'Ignite V80');
+      const msg = getReplenishmentCopy('Eduardo Teste', idx, 'Ignite V80', null, { companyId });
       return msg.length < 220 && msg.includes('Eduardo') && !msg.includes('Teste');
     });
 

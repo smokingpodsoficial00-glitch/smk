@@ -92,7 +92,7 @@ export function ManualSaleModal({
   defaultIsNational = false,
 }: ManualSaleModalProps) {
   const { company } = useAuth();
-  const companyId = propCompanyId || company?.id || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+  const companyId = propCompanyId || company?.id || "";
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [productsList, setProductsList] = useState<any[]>([]);
   const [clientsList, setClientsList] = useState<any[]>([]);
@@ -181,7 +181,11 @@ export function ManualSaleModal({
     if (!isOpen) return;
 
     const loadInitialData = async () => {
-      const isOfficialStore = !companyId || companyId === "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+      if (!companyId) {
+        setLoadingProducts(false);
+        return;
+      }
+      const isOfficialStore = companyId === "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
       const cacheKey = companyId || "default";
       const cached = saleCatalogCache[cacheKey];
 

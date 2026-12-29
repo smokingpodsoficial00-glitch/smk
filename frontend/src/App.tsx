@@ -59,7 +59,8 @@ function MainApp() {
 
   const navigateTo = (newView: "hub" | "menu") => {
     setView(newView);
-    const targetPath = newView === "hub" ? "/hub" : "/";
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    const targetPath = (newView === "hub" ? "/hub" : "/") + search;
     window.history.pushState({ view: newView }, "", targetPath);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -97,13 +98,27 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
 
   const isSyncingLiveRef = useRef(false);
   const lastFullImageRefreshRef = useRef(0);
+  const activeCompanyIdRef = useRef<string>("");
 
   const loadProducts = async () => {
-    let companyId = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+    let companyId = "";
     try {
       companyId = await resolveCatalogCompanyId();
     } catch (e) {
       console.warn("Falha ao resolver companyId:", e);
+    }
+
+    activeCompanyIdRef.current = companyId;
+
+    if (!companyId) {
+      try {
+        await fetchConfig();
+      } catch {}
+      setProductList([]);
+      setCategories([]);
+      setCategoryMappings({});
+      setLoading(false);
+      return;
     }
 
     try {
@@ -150,6 +165,13 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
     isSyncingLiveRef.current = true;
     try {
       const companyId = await resolveCatalogCompanyId();
+      activeCompanyIdRef.current = companyId;
+      if (!companyId) {
+        setProductList([]);
+        setCategories([]);
+        setCategoryMappings({});
+        return;
+      }
       if (forceRefreshImages) {
         lastFullImageRefreshRef.current = Date.now();
       }
@@ -194,8 +216,11 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
       .channel(LIVE_CATALOG_CHANNEL)
       .on("broadcast", { event: "catalog_sync" }, (msg: any) => {
         const payload = msg?.payload;
+        const activeCid = activeCompanyIdRef.current;
+        if (!activeCid) return;
+        if (payload?.company_id && payload.company_id !== activeCid) return;
         if (payload && payload.type === "CATEGORIES_UPDATED" && payload.category_mappings) {
-          saveLocalCategoryMappings(payload.category_mappings);
+          saveLocalCategoryMappings(payload.category_mappings, activeCid);
           setCategoryMappings({ ...payload.category_mappings });
         } else if (payload && payload.type === "CONFIG_UPDATED" && payload.config) {
           applyInstantConfigPatch(payload.config);

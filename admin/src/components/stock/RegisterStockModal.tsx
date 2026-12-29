@@ -69,7 +69,7 @@ export function RegisterStockModal({
   costsMap = {},
   onSuccess
 }: RegisterStockModalProps) {
-  const targetCompanyId = companyId || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+  const targetCompanyId = companyId || "";
 
   // Lista de mercadorias que estão sendo registradas nesta remessa de compra
   const [items, setItems] = useState<StockEntryItem[]>([]);

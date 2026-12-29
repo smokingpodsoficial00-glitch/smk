@@ -56,7 +56,6 @@ export interface EnrichedStockRepurchase extends StockRepurchase {
   unitsGrowthPct?: number | null;
 }
 
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 const SYSTEM_REPURCHASE_KEY = "__SYSTEM_SMK_STOCK_REPURCHASES__";
 const LOCAL_CACHE_KEY = "smk_stock_repurchases_cache_v1";
 const META_SEPARATOR = "|||SMK_META:";
@@ -265,7 +264,8 @@ function setLocalCache(companyId: string, data: StockRepurchase[]) {
  * Fallback Transitório: smoking_orders (__SYSTEM_SMK_STOCK_REPURCHASES__) / localStorage
  */
 export async function fetchStockRepurchases(companyId?: string): Promise<StockRepurchase[]> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return [];
 
   // 1. Fonte Primária Oficial: tabela dedicada `smoking_stock_repurchases`
   try {
@@ -356,7 +356,10 @@ export async function createStockRepurchase(params: {
   notes?: string;
   meta?: RepurchaseMetadata | null;
 }): Promise<{ data: StockRepurchase | null; error: Error | null }> {
-  const targetCompanyId = params.companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (params.companyId || "").trim();
+  if (!targetCompanyId) {
+    return { data: null, error: new Error("Empresa não identificada na sessão.") };
+  }
   const stockAmount = Number(params.stock_purchase_amount) || 0;
   const freightAmount = Number(params.freight_amount) || 0;
   const totalAmount = stockAmount + freightAmount;
@@ -439,7 +442,10 @@ export async function updateStockRepurchase(
     meta?: RepurchaseMetadata | null;
   }
 ): Promise<{ data: StockRepurchase | null; error: Error | null }> {
-  const targetCompanyId = params.companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (params.companyId || "").trim();
+  if (!targetCompanyId) {
+    return { data: null, error: new Error("Empresa não identificada na sessão.") };
+  }
   const updatePayload: Record<string, any> = {
     updated_at: new Date().toISOString(),
   };
@@ -503,7 +509,10 @@ export async function deleteStockRepurchase(
   id: string,
   companyId?: string
 ): Promise<{ success: boolean; error: Error | null }> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) {
+    return { success: false, error: new Error("Empresa não identificada na sessão.") };
+  }
 
   try {
     const { error: delErr } = await supabase
@@ -550,7 +559,16 @@ export async function deleteStockRepurchaseWithStockRollback(params: {
   error: Error | null;
 }> {
   const { repurchase, revertStock = true } = params;
-  const targetCompanyId = params.companyId || repurchase.company_id || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (params.companyId || repurchase.company_id || "").trim();
+  if (!targetCompanyId) {
+    return {
+      success: false,
+      revertedUnits: 0,
+      revertedProductsCount: 0,
+      unmatchedItems: [],
+      error: new Error("Empresa não identificada na sessão."),
+    };
+  }
   const rawItems = Array.isArray(repurchase.meta?.items) ? repurchase.meta!.items : [];
 
   const appliedRollbacks: Array<{
@@ -792,7 +810,10 @@ export async function executeStockEntryRpc(params: {
   created_products?: number;
   error?: string;
 }> {
-  const targetCompanyId = params.companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (params.companyId || "").trim();
+  if (!targetCompanyId) {
+    return { success: false, error: "Empresa não identificada na sessão." };
+  }
   const key =
     params.idempotencyKey ||
     (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"

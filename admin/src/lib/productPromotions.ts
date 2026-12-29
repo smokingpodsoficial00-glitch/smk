@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 
 const SYSTEM_PROMO_KEY = "__SYSTEM_SMK_PRODUCT_PROMOTIONS__";
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 const LOCAL_STORAGE_PROMO_KEY = "smk_product_promotions_cache";
 
 export interface PromoData {
@@ -13,7 +13,9 @@ export interface PromoData {
 
 export function getLocalProductPromotions(companyId?: string): Record<string, PromoData> {
   try {
-    const key = companyId ? `${LOCAL_STORAGE_PROMO_KEY}_${companyId}` : LOCAL_STORAGE_PROMO_KEY;
+    const cid = (companyId || "").trim();
+    if (!cid) return {};
+    const key = `${LOCAL_STORAGE_PROMO_KEY}_${cid}`;
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : {};
   } catch (e) {
@@ -23,7 +25,9 @@ export function getLocalProductPromotions(companyId?: string): Record<string, Pr
 
 export function saveLocalProductPromotions(promos: Record<string, PromoData>, companyId?: string) {
   try {
-    const key = companyId ? `${LOCAL_STORAGE_PROMO_KEY}_${companyId}` : LOCAL_STORAGE_PROMO_KEY;
+    const cid = (companyId || "").trim();
+    if (!cid) return;
+    const key = `${LOCAL_STORAGE_PROMO_KEY}_${cid}`;
     localStorage.setItem(key, JSON.stringify(promos));
   } catch (e) {
     console.warn("Erro ao salvar promoções no cache local:", e);
@@ -35,7 +39,8 @@ export function saveLocalProductPromotions(promos: Record<string, PromoData>, co
  * FONTE PRIMÁRIA: Tabela 'smoking_products' no Supabase.
  */
 export async function fetchProductPromotionsMap(companyId?: string): Promise<Record<string, PromoData>> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return {};
   const result: Record<string, PromoData> = {};
 
   try {
@@ -60,12 +65,14 @@ export async function fetchProductPromotionsMap(companyId?: string): Promise<Rec
     }
 
     // 2. Transição/Contingência: lê de smoking_orders se ainda não migrado
-    const { data: orderConfig, error: configErr } = await supabase
+    let promoQuery = supabase
       .from("smoking_orders")
       .select("items")
-      .eq("client_phone", SYSTEM_PROMO_KEY)
-      .or(`company_id.eq.${targetCompanyId},company_id.is.null`)
-      .limit(1);
+      .eq("client_phone", SYSTEM_PROMO_KEY);
+    promoQuery = targetCompanyId === OFFICIAL_SMOKING_PODS_COMPANY_ID
+      ? promoQuery.or(`company_id.eq.${targetCompanyId},company_id.is.null`)
+      : promoQuery.eq("company_id", targetCompanyId);
+    const { data: orderConfig, error: configErr } = await promoQuery.limit(1);
 
     if (!configErr && orderConfig && orderConfig.length > 0 && Array.isArray(orderConfig[0].items)) {
       orderConfig[0].items.forEach((item: any) => {
@@ -102,7 +109,8 @@ export async function updateProductPromotion(params: {
   companyId?: string;
 }): Promise<boolean> {
   const { productId, isPromotional, promoPrice, discountPct, companyId } = params;
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return false;
 
   // 1. Atualizar cache local
   const currentLocal = getLocalProductPromotions(targetCompanyId);

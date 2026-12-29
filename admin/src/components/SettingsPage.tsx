@@ -248,7 +248,7 @@ export default function SettingsPage() {
 
   // Dynamic Catalog Link (Neutro para SaaS: 'tabeladevalores-pods.vercel.app', 100% gratuito sem pagar domínio)
   const currentCompanyId = company?.id || (typeof window !== "undefined" ? localStorage.getItem("smk_auth_company_id") : null);
-  const isOfficial = !currentCompanyId || currentCompanyId === "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+  const isOfficial = currentCompanyId === "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
   const saasBaseUrl = (import.meta as any).env?.VITE_SAAS_CATALOG_BASE_URL || "https://tabeladevalores-pods.vercel.app";
 
   const currentSlug = generateSlug(storeName || company?.name || config?.store_name || "");
@@ -306,7 +306,12 @@ export default function SettingsPage() {
     }
 
     setWaSaving(true);
-    const targetCompanyId = company?.id || (typeof window !== "undefined" ? localStorage.getItem("smk_auth_company_id") : null) || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+    const targetCompanyId = company?.id || (typeof window !== "undefined" ? localStorage.getItem("smk_auth_company_id") : null) || "";
+    if (!targetCompanyId) {
+      setWaSaving(false);
+      setWaFeedback({ type: 'error', message: 'Sessão da empresa não identificada. Recarregue a página.' });
+      return;
+    }
     const res = await updateStoreWhatsApp(validation.normalized, targetCompanyId);
     setWaSaving(false);
 
@@ -338,7 +343,8 @@ export default function SettingsPage() {
     });
 
     // Sincroniza tabela companies e recarrega AuthContext para atualizar o nome no topo esquerdo imediatamente
-    const targetCompanyId = company?.id || (typeof window !== "undefined" ? localStorage.getItem("smk_auth_company_id") : null) || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+    const targetCompanyId = company?.id || (typeof window !== "undefined" ? localStorage.getItem("smk_auth_company_id") : null) || "";
+    if (!targetCompanyId) return;
     try {
       await supabase.from('companies').update({
         name: finalStoreName,
@@ -1267,7 +1273,7 @@ export default function SettingsPage() {
         isOpen={mobilePushModalOpen}
         onClose={() => setMobilePushModalOpen(false)}
         companyId={company?.id}
-        storeName={storeName || "Smoking Pods"}
+        storeName={storeName || "Minha Loja"}
       />
 
       {/* Modal para configurar Link Online (YouTube / Google Drive) */}

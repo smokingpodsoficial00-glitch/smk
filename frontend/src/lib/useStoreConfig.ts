@@ -1,9 +1,15 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-import { resolveCatalogCompanyId } from "@/lib/products";
+import {
+  resolveCatalogCompanyId,
+  OFFICIAL_SMOKING_PODS_COMPANY_ID,
+  hasExplicitExternalTenantInUrl,
+  getRequestedTenantSlugFromUrl,
+} from "@/lib/products";
 
 export interface StoreConfig {
   id: string;
+  company_id?: string;
   store_name: string;
   store_slug: string;
   logo_url: string | null;
@@ -22,8 +28,9 @@ export interface StoreConfig {
 
 const DEFAULT_CONFIG: StoreConfig = {
   id: "local-config-id",
-  store_name: "Smoking Pods",
-  store_slug: "smoking-pods",
+  company_id: "",
+  store_name: "Catálogo Digital",
+  store_slug: "",
   logo_url: null,
   favicon_url: null,
   primary_color: "#10b981",
@@ -37,6 +44,15 @@ const DEFAULT_CONFIG: StoreConfig = {
   hide_out_of_stock_variants: false,
   auto_hide_out_of_stock: false,
 };
+
+export function isOfficialSmokingPodsConfig(config?: StoreConfig | null): boolean {
+  if (!config) return false;
+  if (config.company_id) {
+    return config.company_id === OFFICIAL_SMOKING_PODS_COMPANY_ID;
+  }
+  if (hasExplicitExternalTenantInUrl()) return false;
+  return config.store_slug === "smoking-pods";
+}
 
 if (typeof window !== "undefined") {
   try {
@@ -54,12 +70,25 @@ try {
 const getCatalogStorageKey = (companyId?: string) => `store_config_catalog_v5_${companyId || "default"}`;
 
 function getLocalFallback(companyId?: string): StoreConfig {
+  if (!companyId) {
+    if (hasExplicitExternalTenantInUrl()) {
+      const slug = getRequestedTenantSlugFromUrl();
+      const title = slug
+        ? slug.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ")
+        : DEFAULT_CONFIG.store_name;
+      return { ...DEFAULT_CONFIG, store_name: title, store_slug: slug };
+    }
+    // Acesso direto à raiz sem ?loja= externo: carrega cache local da loja oficial se existir
+    companyId = OFFICIAL_SMOKING_PODS_COMPANY_ID;
+  }
+
   try {
     const saved = localStorage.getItem(getCatalogStorageKey(companyId));
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (companyId === "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5") {
-        parsed.store_name = "Smoking Pods";
+      parsed.company_id = companyId;
+      if (companyId === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+        parsed.store_name = parsed.store_name || "Smoking Pods";
         parsed.store_slug = "smoking-pods";
       }
       return parsed;
@@ -67,7 +96,16 @@ function getLocalFallback(companyId?: string): StoreConfig {
   } catch (e) {
     console.warn("Erro ao ler localStorage no frontend:", e);
   }
-  return DEFAULT_CONFIG;
+
+  if (companyId === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+    return {
+      ...DEFAULT_CONFIG,
+      company_id: OFFICIAL_SMOKING_PODS_COMPANY_ID,
+      store_name: "Smoking Pods",
+      store_slug: "smoking-pods",
+    };
+  }
+  return { ...DEFAULT_CONFIG, company_id: companyId };
 }
 
 let cachedConfig: StoreConfig | null = null;
@@ -94,6 +132,26 @@ export async function fetchConfig(): Promise<StoreConfig> {
   let fallbackConfig: StoreConfig | null = null;
 
   const companyId = await resolveCatalogCompanyId();
+  const requestedSlug = getRequestedTenantSlugFromUrl();
+
+  // Tenant externo não encontrado pelo slug/subdomínio: nunca vazar config da Smoking Pods!
+  if (!companyId) {
+    const formattedSlugTitle = requestedSlug
+      ? requestedSlug
+          .split("-")
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+          .join(" ")
+      : DEFAULT_CONFIG.store_name;
+    const emptyConfig: StoreConfig = {
+      ...DEFAULT_CONFIG,
+      company_id: "",
+      store_name: formattedSlugTitle,
+      store_slug: requestedSlug,
+    };
+    cachedConfig = emptyConfig;
+    notifyListeners();
+    return emptyConfig;
+  }
 
   // 1. Tentar ler da view pública `public_store_config` ou fallback para `store_config`
   try {
@@ -179,23 +237,25 @@ export async function fetchConfig(): Promise<StoreConfig> {
   } catch (e) {}
 
   // Combina as fontes
-  const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-  const requestedSlug = urlParams?.get("loja");
-  
   let local = getLocalFallback(companyId);
-  if (requestedSlug && requestedSlug !== "smoking-pods") {
+  if (requestedSlug && companyId !== OFFICIAL_SMOKING_PODS_COMPANY_ID) {
     const formattedSlugTitle = requestedSlug
       .split("-")
       .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
       .join(" ");
     local = {
       ...DEFAULT_CONFIG,
+      company_id: companyId,
       store_name: formattedSlugTitle,
       store_slug: requestedSlug,
     };
   }
 
-  let finalConfig: StoreConfig = { ...(mainConfig || fallbackConfig || local) };
+  let finalConfig: StoreConfig = { ...(mainConfig || fallbackConfig || local), company_id: companyId };
+  if (companyId === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+    finalConfig.store_name = finalConfig.store_name || "Smoking Pods";
+    finalConfig.store_slug = "smoking-pods";
+  }
 
   // Flags de visibilidade publicadas pelo admin na linha pública __STORE_CONFIG__
   if (fallbackConfig) {

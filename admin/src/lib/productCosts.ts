@@ -1,12 +1,14 @@
 import { supabase } from "@/lib/supabase";
 
 const SYSTEM_COST_KEY = "__SYSTEM_SMK_PRODUCT_COSTS__";
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 const LOCAL_STORAGE_COST_KEY = "smk_product_costs_cache";
 
 export function getLocalProductCosts(companyId?: string): Record<string, number> {
   try {
-    const key = companyId ? `${LOCAL_STORAGE_COST_KEY}_${companyId}` : LOCAL_STORAGE_COST_KEY;
+    const cid = (companyId || "").trim();
+    if (!cid) return {};
+    const key = `${LOCAL_STORAGE_COST_KEY}_${cid}`;
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : {};
   } catch (e) {
@@ -16,7 +18,9 @@ export function getLocalProductCosts(companyId?: string): Record<string, number>
 
 export function saveLocalProductCosts(costs: Record<string, number>, companyId?: string) {
   try {
-    const key = companyId ? `${LOCAL_STORAGE_COST_KEY}_${companyId}` : LOCAL_STORAGE_COST_KEY;
+    const cid = (companyId || "").trim();
+    if (!cid) return;
+    const key = `${LOCAL_STORAGE_COST_KEY}_${cid}`;
     localStorage.setItem(key, JSON.stringify(costs));
   } catch (e) {
     console.warn("Erro ao salvar custos no localStorage:", e);
@@ -29,7 +33,8 @@ export function saveLocalProductCosts(costs: Record<string, number>, companyId?:
  * Contingência: Cache local de segurança.
  */
 export async function fetchProductCostsMap(companyId?: string): Promise<Record<string, number>> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return {};
   const result: Record<string, number> = {};
 
   try {
@@ -62,12 +67,14 @@ export async function fetchProductCostsMap(companyId?: string): Promise<Record<s
     }
 
     // 2. Transição/Contingência: Se smoking_products ainda não possui cost_price, lê de smoking_orders
-    const { data: orderConfig, error: configErr } = await supabase
+    let costQuery = supabase
       .from("smoking_orders")
       .select("items")
-      .eq("client_phone", SYSTEM_COST_KEY)
-      .or(`company_id.eq.${targetCompanyId},company_id.is.null`)
-      .limit(1);
+      .eq("client_phone", SYSTEM_COST_KEY);
+    costQuery = targetCompanyId === OFFICIAL_SMOKING_PODS_COMPANY_ID
+      ? costQuery.or(`company_id.eq.${targetCompanyId},company_id.is.null`)
+      : costQuery.eq("company_id", targetCompanyId);
+    const { data: orderConfig, error: configErr } = await costQuery.limit(1);
 
     if (!configErr && orderConfig && orderConfig.length > 0 && Array.isArray(orderConfig[0].items)) {
       orderConfig[0].items.forEach((item: any) => {
@@ -101,7 +108,8 @@ export async function updateProductCost(params: {
   companyId?: string;
 }): Promise<boolean> {
   const { modelKey, productIds, costPrice, companyId } = params;
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return false;
 
   if (isNaN(costPrice) || costPrice <= 0) return false;
 

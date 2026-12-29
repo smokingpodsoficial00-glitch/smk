@@ -8,7 +8,6 @@ import { type Partner, type PartnerTransaction } from "./partners";
 import { getCycleForDate } from "./financialCycles";
 
 export const SYSTEM_PAYROLL_CONFIG_KEY = "__SYSTEM_SMK_PAYROLL_CONFIG__";
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 
 export interface CyclePayrollRule {
   cycleId: string;
@@ -105,8 +104,9 @@ export function buildDefaultPayrollConfig(partners: Partner[] = []): PayrollConf
   };
 }
 
-function getStorageKey(companyId?: string): string {
-  const cId = companyId || DEFAULT_COMPANY_ID;
+function getStorageKey(companyId?: string): string | null {
+  const cId = (companyId || "").trim();
+  if (!cId) return null;
   return `smk_partner_payroll_config_v1_${cId}`;
 }
 
@@ -166,7 +166,9 @@ export function loadLocalPayrollConfig(
   partners: Partner[] = []
 ): PayrollConfig {
   try {
-    const raw = localStorage.getItem(getStorageKey(companyId));
+    const key = getStorageKey(companyId);
+    if (!key) return buildDefaultPayrollConfig(partners);
+    const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
       return normalizePayrollConfig(parsed, partners);
@@ -182,7 +184,9 @@ export function saveLocalPayrollConfig(
   companyId?: string
 ): void {
   try {
-    localStorage.setItem(getStorageKey(companyId), JSON.stringify(config));
+    const key = getStorageKey(companyId);
+    if (!key) return;
+    localStorage.setItem(key, JSON.stringify(config));
   } catch (e) {
     console.warn("[Payroll] Erro ao salvar config local:", e);
   }
@@ -197,7 +201,8 @@ export async function savePayrollConfigToSupabase(
   config: PayrollConfig,
   companyId?: string
 ): Promise<boolean> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return false;
   const payload: PayrollConfig = {
     ...config,
     updatedAt: new Date().toISOString(),
@@ -252,7 +257,8 @@ export async function fetchPayrollConfigFromSupabase(
   companyId?: string,
   partners: Partner[] = []
 ): Promise<PayrollConfig> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return buildDefaultPayrollConfig(partners);
 
   try {
     // 1. Busca na fonte oficial isolada: companies.payment_gateway.payroll_config
@@ -305,7 +311,8 @@ export function syncPayrollConfigFromOrders(
   companyId?: string,
   partners: Partner[] = []
 ): PayrollConfig {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return buildDefaultPayrollConfig(partners);
 
   if (Array.isArray(rawOrders)) {
     const configRow = rawOrders.find(

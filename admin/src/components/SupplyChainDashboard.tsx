@@ -32,7 +32,7 @@ const STOCK_MODEL_IMAGES_CACHE_KEY = 'smk_stock_model_images_v1';
 
 export default function SupplyChainDashboard() {
   const { company } = useAuth();
-  const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+  const targetCompanyId = company?.id || '';
   const [products, setProducts] = useState<any[]>([]);
   const [topSelling, setTopSelling] = useState<any[]>([]);
   const [rawOrdersList, setRawOrdersList] = useState<any[]>([]);
@@ -622,13 +622,18 @@ export default function SupplyChainDashboard() {
     }
     isFetchingRef.current = true;
 
-    const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const targetCompanyId = company?.id || '';
+    if (!targetCompanyId) {
+      isFetchingRef.current = false;
+      setLoading(false);
+      return;
+    }
     try {
       // A consulta principal de produtos SEMPRE seleciona colunas essenciais leves,
       // eliminando ~3.7 MB de Base64 duplicados que travavam o carregamento inicial (redução de 99.1%)
       const productsSelectCols = "id, name, brand, flavor, price, cost_price, stock, puffs, is_active, created_at, company_id";
 
-      const isOfficialStore = !targetCompanyId || targetCompanyId === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+      const isOfficialStore = targetCompanyId === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
 
       let productsQuery = supabase
         .from("smoking_products")
@@ -782,7 +787,8 @@ export default function SupplyChainDashboard() {
     };
 
     // Inscrição Realtime no Supabase para atualização com Debounce protetor
-    const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const targetCompanyId = company?.id || '';
+    if (!targetCompanyId) return;
     const channel = supabase
       .channel(`supply_chain_realtime_${targetCompanyId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "smoking_products" }, () => {
@@ -833,7 +839,11 @@ export default function SupplyChainDashboard() {
     const newBrandName = brand.trim() || "Genérico";
     const newModelName = name.trim();
     const newPuffsVal = parseInt(puffs) || 5000;
-    const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const targetCompanyId = company?.id || '';
+    if (!targetCompanyId) {
+      alert("Sessão da empresa não identificada. Recarregue a página.");
+      return;
+    }
     const groupKey = `${newBrandName.toLowerCase()}__${newModelName.toLowerCase()}`;
 
     // Validar duplicidade de modelo existente
@@ -1260,7 +1270,7 @@ export default function SupplyChainDashboard() {
       return;
     }
 
-    const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const targetCompanyId = company?.id || '';
     const ids = editingGroup.flavors.map((f: any) => f.id);
     if (!ids || ids.length === 0) {
       alert("Não foi possível identificar os produtos deste modelo.");
@@ -1391,7 +1401,7 @@ export default function SupplyChainDashboard() {
         image_url: finalImageUrl
       } : p));
 
-      const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+      const targetCompanyId = company?.id || '';
       const newGroupKey = `${newBrandName.toLowerCase()}__${newModelName.toLowerCase()}`;
 
       if (parsedCost !== null && parsedCost > 0) {
@@ -1491,7 +1501,7 @@ export default function SupplyChainDashboard() {
         image_url: finalImageUrl
       } : p));
 
-      const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+      const targetCompanyId = company?.id || '';
       const newGroupKey = `${newBrandName.toLowerCase()}__${newModelName.toLowerCase()}`;
 
       if (newCost !== null && newCost > 0) {
@@ -1566,7 +1576,7 @@ export default function SupplyChainDashboard() {
 
     if (parsedCost !== null && parsedCost > 0) {
       try {
-        const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+        const targetCompanyId = company?.id || '';
         const bName = selectedDrawerSKU.brand || 'Genérico';
         const mName = selectedDrawerSKU.name || 'Pod';
         const mKey = `${bName.trim().toLowerCase()}__${mName.trim().toLowerCase()}`;
@@ -4283,7 +4293,7 @@ export default function SupplyChainDashboard() {
                   const orderNum = parseInt(selectedDisplayOrder) || 1;
                   const pIds = editingCategoryGroup.flavors.map((f: any) => f.id);
                   const modelKey = editingCategoryGroup.groupKey;
-                  const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+                  const targetCompanyId = company?.id || '';
 
                   await updateModelCategories({
                     productIds: pIds,
@@ -4328,7 +4338,7 @@ export default function SupplyChainDashboard() {
         }}
         preSelectedFlavorId={preSelectedFlavorIdForSale}
         preSelectedGroup={preSelectedGroupForSale}
-        companyId={company?.id || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5"}
+        companyId={company?.id}
       />
 
       {/* ━━━ MODAL DE PLANEJADOR DE REPOSIÇÃO & METAS ━━━━━━━━━━ */}
@@ -4351,7 +4361,7 @@ export default function SupplyChainDashboard() {
         stockRetailValue={totalStockValue || 1042.89}
         stockCostValue={totalStockCost || 783}
         totalPodsInStock={totalStockUnits || 12}
-        companyId={company?.id || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5"}
+        companyId={company?.id}
         onGoalsUpdated={(newGoals) => setFinancialGoals(newGoals)}
         onStockUpdated={fetchData}
       />

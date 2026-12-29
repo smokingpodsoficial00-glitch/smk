@@ -100,6 +100,32 @@ export async function fetchSalesHistory(companyId?: string): Promise<{ sales: De
 
   const fetchPromise = (async () => {
     try {
+    if (!companyId) {
+      return {
+        sales: [] as DetailedSale[],
+        metrics: {
+          totalRevenue: 0,
+          totalOrders: 0,
+          averageTicket: 0,
+          uniqueClientsCount: 0,
+          repurchaseRate: 0,
+          revenueAnnual: 0,
+          ordersAnnual: 0,
+          ltvAnnual: 0,
+          revenueSemiannual: 0,
+          ordersSemiannual: 0,
+          ltvSemiannual: 0,
+          revenueQuarterly: 0,
+          ordersQuarterly: 0,
+          ltvQuarterly: 0,
+          revenueMonthly: 0,
+          ordersMonthly: 0,
+          topFlavors: [],
+          topProducts: [],
+          topPuffs: [],
+        } as SalesMacroMetrics,
+      };
+    }
     // 1. Buscar Todas as Transações / Pedidos com suporte a company_id e orders legadas (company_id is null)
     let query = supabase
       .from('smoking_orders')
@@ -107,14 +133,12 @@ export async function fetchSalesHistory(companyId?: string): Promise<{ sales: De
       .neq('client_phone', '__SYSTEM_SMK_BEST_SELLERS__')
       .order('created_at', { ascending: false });
 
-    const isOfficialStore = !companyId || companyId === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const isOfficialStore = companyId === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
 
-    if (companyId) {
-      if (isOfficialStore) {
-        query = query.or(`company_id.eq.${companyId},company_id.is.null`);
-      } else {
-        query = query.eq('company_id', companyId);
-      }
+    if (isOfficialStore) {
+      query = query.or(`company_id.eq.${companyId},company_id.is.null`);
+    } else {
+      query = query.eq('company_id', companyId);
     }
 
     const { data: rawOrders, error: ordersErr } = await query;

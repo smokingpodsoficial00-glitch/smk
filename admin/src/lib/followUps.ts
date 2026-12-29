@@ -1,8 +1,72 @@
 import { supabase } from "@/lib/supabase";
 import { legacyFetch, isLegacyBackendAllowed } from "@/lib/backend";
 
-export const DEFAULT_COMPANY_ID = 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+export const OFFICIAL_SMOKING_PODS_COMPANY_ID = 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
 export const LOCAL_STORAGE_KEY = 'smoking_strategic_followups_v1';
+
+function resolveStrictCompanyId(companyId?: string | null): string | null {
+  if (typeof companyId === 'string' && companyId.trim().length > 0) {
+    return companyId.trim();
+  }
+  return null;
+}
+
+export interface FollowUpTenantContext {
+  companyId?: string | null;
+  storeName?: string | null;
+  storeSlug?: string | null;
+  catalogUrl?: string | null;
+}
+
+function readCachedStoreConfigForTenant(companyId?: string | null): { store_name?: string; store_slug?: string } | null {
+  const cid = resolveStrictCompanyId(companyId);
+  if (!cid || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`store_config_v5_${cid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isOfficialSmokingPodsTenant(companyId?: string | null): boolean {
+  return resolveStrictCompanyId(companyId) === OFFICIAL_SMOKING_PODS_COMPANY_ID;
+}
+
+export function getFollowUpStoreName(ctx?: FollowUpTenantContext): string {
+  const cid = resolveStrictCompanyId(ctx?.companyId);
+  if (cid === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+    return (ctx?.storeName && ctx.storeName.trim()) || 'Smoking Pods';
+  }
+  if (ctx?.storeName && ctx.storeName.trim()) {
+    return ctx.storeName.trim();
+  }
+  const cached = readCachedStoreConfigForTenant(cid);
+  if (cached?.store_name && cached.store_name.trim()) {
+    return cached.store_name.trim();
+  }
+  return 'nossa loja';
+}
+
+export function getFollowUpCatalogUrl(ctx?: FollowUpTenantContext): string {
+  if (ctx?.catalogUrl && ctx.catalogUrl.trim()) {
+    return ctx.catalogUrl.trim();
+  }
+  const cid = resolveStrictCompanyId(ctx?.companyId);
+  if (cid === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+    return OFFICIAL_CATALOG_URL;
+  }
+  const cached = readCachedStoreConfigForTenant(cid);
+  const slug = (ctx?.storeSlug || cached?.store_slug || '').trim().toLowerCase();
+  if (slug && !['smoking-pods', 'smoking-pods-01', 'smokingpods'].includes(slug)) {
+    const envBase = (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_SAAS_CATALOG_BASE_URL) || 'https://tabeladevalores-pods.vercel.app';
+    const cleanBase = String(envBase).replace(/\/+$/, '');
+    return `${cleanBase}/?loja=${encodeURIComponent(slug)}&src=followup21d`;
+  }
+  return '';
+}
 
 export type FollowUpReasonCategory = 
   | 'sem_dinheiro_salario'
@@ -68,6 +132,7 @@ export function normalizeFollowUpPhone(rawPhone?: string | null): string {
   return digits.startsWith('55') ? digits : `55${digits}`;
 }
 
+// URL oficial EXCLUSIVA da loja Smoking Pods (outros tenants usam getFollowUpCatalogUrl)
 export const OFFICIAL_CATALOG_URL = 'https://smokingproject01.vercel.app/?src=followup21d';
 // DATA DE CORTE OFICIAL: 23/11/2026 (Hoje)
 // Regra Estrita: A esteira de recompra automática SÓ dispara para compras concluídas a partir de HOJE (23/11/2026).
@@ -77,42 +142,42 @@ export const FOLLOWUP_CUTOFF_TIMESTAMP = new Date('2026-11-23T00:00:00-03:00').g
 export const REPLENISHMENT_CYCLE_DAYS = 21; // Ciclo Oficial de Recompra (3 Semanas / 21 dias)
 export const SAFE_DISPATCH_WINDOW = { startHour: 14, endHour: 19 }; // 14:00 às 19:00 (Janela segura de alta conversão)
 
-// 5 Variações Curtas, Consultivas e Informais de Copy de Recompra (Opção B - Anti-Ban WhatsApp & Rotação Aleatória)
+// 5 Variações Curtas, Consultivas e Informais de Copy de Recompra (Anti-Ban WhatsApp & Rotação Aleatória)
 export const REPLENISHMENT_COPY_VARIATIONS = [
   {
     id: 'var_a',
     title: 'Variação 1: Direta',
     template: `Salve, {{nome}}, tudo bem? Vi que faz um tempo da sua última compra do {{produto}}. Gostaria de já ir separando o próximo pra você?
 
-${OFFICIAL_CATALOG_URL}`
+{{catalogo}}`
   },
   {
     id: 'var_b',
     title: 'Variação 2: Últimas Puxadas',
     template: `Opa, {{nome}}, beleza? Seu {{produto}} já deve estar nas últimas puxadas! Quer garantir o próximo pra não ficar na mão?
 
-${OFFICIAL_CATALOG_URL}`
+{{catalogo}}`
   },
   {
     id: 'var_c',
     title: 'Variação 3: Novidades & Sabores',
     template: `Fala, {{nome}}, tudo certo? Chegaram novos sabores e reposição aqui. Bora dar uma olhada no catálogo e já deixar o seu separado?
 
-${OFFICIAL_CATALOG_URL}`
+{{catalogo}}`
   },
   {
     id: 'var_d',
-    title: 'Variação 4: Agilidade no ABC',
-    template: `E aí, {{nome}}, tranquilo? Passando pra ver se já quer agilizar seu próximo pod depois do {{produto}}. Conseguimos entregar rapidinho no ABC!
+    title: 'Variação 4: Agilidade',
+    template: `E aí, {{nome}}, tranquilo? Passando pra ver se já quer agilizar seu próximo pod depois do {{produto}}. Conseguimos entregar rapidinho{{regiao}}!
 
-${OFFICIAL_CATALOG_URL}`
+{{catalogo}}`
   },
   {
     id: 'var_e',
     title: 'Variação 5: Atendimento VIP',
     template: `Salve, {{nome}}, tudo em paz? Bateu 3 semanas da sua última compra do {{produto}}. Posso ir separando o seu sabor favorito?
 
-${OFFICIAL_CATALOG_URL}`
+{{catalogo}}`
   }
 ];
 
@@ -149,14 +214,28 @@ export function cleanTargetProductName(productName?: string | null, flavor?: str
   return prod.trim() || 'pod';
 }
 
-export function getReplenishmentCopy(clientName: string, variationIndex = 0, productName = 'pod', flavor?: string | null): string {
+export function getReplenishmentCopy(
+  clientName: string,
+  variationIndex = 0,
+  productName = 'pod',
+  flavor?: string | null,
+  tenantCtx?: FollowUpTenantContext
+): string {
   const safeIdx = Math.abs(variationIndex) % REPLENISHMENT_COPY_VARIATIONS.length;
   const variation = REPLENISHMENT_COPY_VARIATIONS[safeIdx];
   const firstName = formatFirstName(clientName);
   const cleanProduct = cleanTargetProductName(productName, flavor);
+  const isOfficial = isOfficialSmokingPodsTenant(tenantCtx?.companyId);
+  const catalogUrl = getFollowUpCatalogUrl(tenantCtx);
+  const regionSuffix = isOfficial ? ' no ABC' : '';
+
   return variation.template
     .replace(/{{nome}}/gi, firstName)
-    .replace(/{{produto}}/gi, cleanProduct);
+    .replace(/{{produto}}/gi, cleanProduct)
+    .replace(/{{regiao}}/gi, regionSuffix)
+    .replace(/{{catalogo}}/gi, catalogUrl)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 export function isWithinSafeDispatchWindow(date = new Date()): { inWindow: boolean; currentHour: number; message: string } {
@@ -179,7 +258,7 @@ export const FOLLOWUP_CATEGORIES: Record<FollowUpReasonCategory, { label: string
   sem_dinheiro_salario: {
     label: '💰 Pagamento / Salário (Dia 05 / 5º dia útil)',
     icon: '💰',
-    defaultCopy: 'Opa [Nome], tudo bem? 💨 Você me pediu pra te dar um toque hoje pra gente já garantir seu pod! Separei os sabores mais pedidos aqui em SBC. Posso agilizar seu pedido pra entrega hoje?'
+    defaultCopy: 'Opa [Nome], tudo bem? 💨 Você me pediu pra te dar um toque hoje pra gente já garantir seu pod! Separei os sabores mais pedidos aqui{{cidade}}. Posso agilizar seu pedido pra entrega hoje?'
   },
   pix_pendente: {
     label: '⚡ Pix Pendente / Carrinho Aberto',
@@ -194,7 +273,7 @@ export const FOLLOWUP_CATEGORIES: Record<FollowUpReasonCategory, { label: string
   negociacao_frete: {
     label: '🛵 Negociação de Frete / Localização',
     icon: '🛵',
-    defaultCopy: 'Fala [Nome]! Consegui uma condição especial no motoboy aqui pra sua região em SBC hoje. Se quiser fechar seu pod agora, já consigo despachar!'
+    defaultCopy: 'Fala [Nome]! Consegui uma condição especial no motoboy aqui pra sua região{{cidade}} hoje. Se quiser fechar seu pod agora, já consigo despachar!'
   },
   recompra_futura: {
     label: '💨 Esteira de Recompra (3 Semanas / 21 Dias)',
@@ -204,15 +283,26 @@ export const FOLLOWUP_CATEGORIES: Record<FollowUpReasonCategory, { label: string
   outro: {
     label: '📝 Outro Motivo Comercial',
     icon: '📝',
-    defaultCopy: 'Fala [Nome], tudo bem? Passando pra gente dar continuidade no seu atendimento da Smoking Pods! Como posso te ajudar hoje?'
+    defaultCopy: 'Fala [Nome], tudo bem? Passando pra gente dar continuidade no seu atendimento da {{loja}}! Como posso te ajudar hoje?'
   }
 };
 
 // Gera a mensagem personalizada de WhatsApp
-export function generateFollowUpMessage(item: Partial<FollowUpItem>, variationIndex?: number): string {
+export function generateFollowUpMessage(
+  item: Partial<FollowUpItem>,
+  variationIndex?: number,
+  tenantCtx?: FollowUpTenantContext
+): string {
   if (item.custom_message && item.custom_message.trim().length > 0) {
     return item.custom_message;
   }
+
+  const effectiveCtx: FollowUpTenantContext = {
+    companyId: tenantCtx?.companyId ?? item.company_id,
+    storeName: tenantCtx?.storeName,
+    storeSlug: tenantCtx?.storeSlug,
+    catalogUrl: tenantCtx?.catalogUrl,
+  };
 
   if (item.reason_category === 'recompra_futura') {
     const baseIdx = (item.id || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
@@ -223,14 +313,19 @@ export function generateFollowUpMessage(item: Partial<FollowUpItem>, variationIn
       ? variationIndex
       : ((base + (Number(item.send_count) || 0)) % REPLENISHMENT_COPY_VARIATIONS.length);
     const prod = item.target_product || 'pod';
-    return getReplenishmentCopy(item.client_name || 'Cliente', chosenIdx, prod, item.target_flavor);
+    return getReplenishmentCopy(item.client_name || 'Cliente', chosenIdx, prod, item.target_flavor, effectiveCtx);
   }
 
   const categoryConfig = FOLLOWUP_CATEGORIES[item.reason_category || 'outro'] || FOLLOWUP_CATEGORIES.outro;
-  let baseCopy = categoryConfig.defaultCopy;
+  const baseCopy = categoryConfig.defaultCopy;
 
   const clientName = formatFirstName(item.client_name);
-  let formatted = baseCopy.replace(/\[Nome\]|{{nome}}/gi, clientName);
+  const storeName = getFollowUpStoreName(effectiveCtx);
+  const citySuffix = isOfficialSmokingPodsTenant(effectiveCtx.companyId) ? ' em SBC' : '';
+  let formatted = baseCopy
+    .replace(/\[Nome\]|{{nome}}/gi, clientName)
+    .replace(/{{loja}}/gi, storeName)
+    .replace(/{{cidade}}/gi, citySuffix);
 
   if (item.target_product || item.target_flavor) {
     const prodDesc = [item.target_product, item.target_flavor].filter(Boolean).join(' - ');
@@ -295,7 +390,7 @@ function hydrateFollowUpRow(raw: any): FollowUpItem {
 
   return {
     id: raw.id,
-    company_id: raw.company_id || meta.company_id || DEFAULT_COMPANY_ID,
+    company_id: raw.company_id || meta.company_id || '',
     client_id: raw.client_id ?? meta.client_id ?? null,
     client_phone: formattedPhone || rawPhone,
     client_name: raw.client_name || meta.client_name || 'Cliente',
@@ -360,7 +455,8 @@ function serializeFollowUpToDbRow(item: Partial<FollowUpItem>, companyId: string
 
 // Helpers seguros para LocalStorage (Fallback / Cache Secundário)
 export function getLocalFollowUps(companyId?: string): FollowUpItem[] {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId) return [];
   const key = `${targetCompanyId}_${LOCAL_STORAGE_KEY}`;
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
@@ -373,7 +469,8 @@ export function getLocalFollowUps(companyId?: string): FollowUpItem[] {
 }
 
 export function saveLocalFollowUps(items: FollowUpItem[], companyId?: string): void {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId) return;
   const key = `${targetCompanyId}_${LOCAL_STORAGE_KEY}`;
   try {
     if (typeof localStorage !== 'undefined') {
@@ -385,7 +482,8 @@ export function saveLocalFollowUps(items: FollowUpItem[], companyId?: string): v
 }
 
 function addLocalFollowUp(item: FollowUpItem, companyId?: string): void {
-  const targetCompanyId = companyId || item.company_id || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId || item.company_id);
+  if (!targetCompanyId) return;
   try {
     const current = getLocalFollowUps(targetCompanyId);
     const updated = [item, ...current.filter(i => i.id !== item.id)];
@@ -396,7 +494,8 @@ function addLocalFollowUp(item: FollowUpItem, companyId?: string): void {
 }
 
 function updateLocalFollowUp(id: string, updates: Partial<FollowUpItem>, companyId?: string): void {
-  const targetCompanyId = companyId || updates.company_id || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId || updates.company_id);
+  if (!targetCompanyId) return;
   try {
     const current = getLocalFollowUps(targetCompanyId);
     const exists = current.some(item => item.id === id);
@@ -464,7 +563,8 @@ function saveDismissedClients(list: DismissedClientRecord[], companyId: string):
 }
 
 function recordDismissedClient(phone?: string | null, clientId?: string | null, deletedAt = Date.now(), companyId?: string): void {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId) return;
   const p = normalizeFollowUpPhone(phone);
   if (!p) return;
   const list = getDismissedClients(targetCompanyId);
@@ -473,7 +573,8 @@ function recordDismissedClient(phone?: string | null, clientId?: string | null, 
 }
 
 function clearDismissedClient(phone?: string | null, companyId?: string): void {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId) return;
   const p = normalizeFollowUpPhone(phone);
   if (!p) return;
   const filtered = getDismissedClients(targetCompanyId).filter(r => normalizeFollowUpPhone(r.phone) !== p);
@@ -481,7 +582,8 @@ function clearDismissedClient(phone?: string | null, companyId?: string): void {
 }
 
 function deleteLocalFollowUp(id: string, companyId?: string): void {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId) return;
   markLocalFollowUpDeleted(id, targetCompanyId);
   try {
     const current = getLocalFollowUps(targetCompanyId);
@@ -555,7 +657,7 @@ export function enrichFollowUps(items: any[]): FollowUpItem[] {
 
     return {
       ...item,
-      company_id: item.company_id || DEFAULT_COMPANY_ID,
+      company_id: item.company_id || '',
       client_id: item.client_id || null,
       client_phone: item.client_phone || cleanPhone,
       client_name: item.client_name || 'Cliente',
@@ -573,7 +675,8 @@ export function enrichFollowUps(items: any[]): FollowUpItem[] {
 
 // 1. Buscar todos os follow-ups — SUPABASE COMO FONTE PRIMÁRIA + MERGE LOCAL RESILIENTE
 export async function fetchFollowUps(companyId?: string): Promise<FollowUpItem[]> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId) return [];
   const localItems = getLocalFollowUps(targetCompanyId);
   const deletedSet = getDeletedFollowUpIds(targetCompanyId);
 
@@ -659,7 +762,11 @@ export async function createFollowUp(item: {
   variation_index?: number | null;
   custom_message?: string | null;
 }): Promise<FollowUpItem | null> {
-  const targetCompanyId = item.company_id || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(item.company_id);
+  if (!targetCompanyId) {
+    console.warn('[FollowUps] createFollowUp bloqueado: company_id ausente.');
+    return null;
+  }
   const formattedPhone = normalizeFollowUpPhone(item.client_phone) || String(item.client_phone || '').replace(/\D/g, '');
   const nowIso = new Date().toISOString();
 
@@ -729,7 +836,8 @@ export async function updateFollowUp(
   updates: Partial<FollowUpItem>, 
   companyId?: string
 ): Promise<boolean> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId || updates.company_id);
+  if (!targetCompanyId) return false;
   const nowIso = new Date().toISOString();
 
   const cleanUpdates: Partial<FollowUpItem> = { ...updates };
@@ -802,7 +910,8 @@ export async function cancelFollowUp(id: string, companyId?: string): Promise<bo
 
 // 6. Excluir Follow-up — SUPABASE + CACHE LOCAL + BACKEND + TOMBSTONE ANTI-RESSUSCITAÇÃO
 export async function deleteFollowUp(id: string, companyId?: string, itemHint?: Partial<FollowUpItem>): Promise<boolean> {
-  const targetCompanyId = companyId || itemHint?.company_id || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId || itemHint?.company_id);
+  if (!targetCompanyId) return false;
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
@@ -933,8 +1042,8 @@ export async function syncFollowUpsWithBackend(
   localOrMergedItems: FollowUpItem[],
   companyId?: string
 ): Promise<SyncBackendFollowUpsResult> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
-  if (typeof window === 'undefined' || !isLegacyBackendAllowed(targetCompanyId)) {
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId || typeof window === 'undefined' || !isLegacyBackendAllowed(targetCompanyId)) {
     return { serverAutoDispatchActive: false, items: sortFollowUpsDeterministic(localOrMergedItems) };
   }
 
@@ -1025,8 +1134,8 @@ export async function notifyBackendFollowUpSent(
   item: Partial<FollowUpItem> & { id: string },
   companyId?: string
 ): Promise<void> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
-  if (typeof window === 'undefined' || !isLegacyBackendAllowed(targetCompanyId)) return;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId || typeof window === 'undefined' || !isLegacyBackendAllowed(targetCompanyId)) return;
   try {
     await legacyFetch('/api/marketing/followups/mark-sent', {
       method: 'POST',
@@ -1065,7 +1174,10 @@ export async function sync21DaysReplenishmentFollowUps(
   clients: any[],
   companyId?: string
 ): Promise<SyncReplenishmentResult> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId) {
+    return { createdCount: 0, updatedCount: 0, cancelledRecentBuyerCount: 0, totalProcessed: 0 };
+  }
   const currentFollowUps = await fetchFollowUps(targetCompanyId);
   const activeReplenishments = currentFollowUps.filter(
     f => f.reason_category === 'recompra_futura' && f.status !== 'cancelado'
@@ -1208,7 +1320,8 @@ export async function sync21DaysReplenishmentFollowUps(
  */
 export async function scheduleOrderReplenishmentFollowUp(order: any, companyId?: string): Promise<FollowUpItem | null> {
   if (!order) return null;
-  const targetCompanyId = companyId || order.company_id || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId || order.company_id);
+  if (!targetCompanyId) return null;
 
   const rawPhone = order.client_phone || order.phone;
   if (!rawPhone || String(rawPhone).startsWith('__SYSTEM_')) return null;
@@ -1352,7 +1465,8 @@ export function resetFollowUpRuntimeLocksForTests(): void {
 }
 
 export function resetClientLocksAndCooldown(phoneFormatted: string, companyId?: string): void {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(companyId);
+  if (!targetCompanyId) return;
   const digits = normalizeFollowUpPhone(phoneFormatted);
   if (!digits) return;
   followUpInFlightLocks.delete(digits);
@@ -1385,7 +1499,10 @@ export async function executeAutoDispatchBatch(
   items: FollowUpItem[],
   options: AutoDispatchBatchOptions = {}
 ): Promise<AutoDispatchBatchResult> {
-  const targetCompanyId = options.companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(options.companyId);
+  if (!targetCompanyId) {
+    return { attempted: 0, sentCount: 0, updatedItems: items, errors: [] };
+  }
   const delayMs = options.delayMs ?? 3500;
   const nowFn = options.nowFn || (() => new Date());
   const requester = options.requester || legacyFetch;
@@ -1638,7 +1755,10 @@ export async function executeForceSendFollowUp(
 
   const nowFn = options.nowFn || (() => new Date());
   const requester = options.requester || legacyFetch;
-  const targetCompanyId = options.companyId || item.company_id || DEFAULT_COMPANY_ID;
+  const targetCompanyId = resolveStrictCompanyId(options.companyId || item.company_id);
+  if (!targetCompanyId) {
+    return { success: false, error: 'Empresa não identificada na sessão.' };
+  }
   const lockKey = `${item.id}::${phoneFormatted}`;
   const nowMs = nowFn().getTime();
 

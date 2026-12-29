@@ -225,7 +225,7 @@ export const TRANSACTION_TYPE_CONFIG: Record<PartnerTransactionType, {
   }
 };
 
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 const LOCAL_STORAGE_PARTNERS_KEY = "smk_partners_list_v4";
 const LOCAL_STORAGE_TRANSACTIONS_KEY = "smk_partner_transactions_v4";
 
@@ -248,7 +248,7 @@ export const DEFAULT_MODEL_COSTS: Record<string, number> = {
 export const INITIAL_DEFAULT_PARTNERS: Partner[] = [
   {
     id: "p1-eduardo",
-    company_id: DEFAULT_COMPANY_ID,
+    company_id: OFFICIAL_SMOKING_PODS_COMPANY_ID,
     name: "Eduardo",
     email: null,
     phone: null,
@@ -260,7 +260,7 @@ export const INITIAL_DEFAULT_PARTNERS: Partner[] = [
   },
   {
     id: "p2-gabriel",
-    company_id: DEFAULT_COMPANY_ID,
+    company_id: OFFICIAL_SMOKING_PODS_COMPANY_ID,
     name: "Gabriel",
     email: null,
     phone: null,
@@ -278,8 +278,10 @@ export const INITIAL_DEFAULT_TRANSACTIONS: PartnerTransaction[] = [];
 // ─── Funções de Cache Local (Secundário / Fallback de Contingência) ──────────
 
 export function getLocalPartners(companyId?: string): Partner[] {
-  const isMatrix = !companyId || companyId === DEFAULT_COMPANY_ID;
-  const key = isMatrix ? LOCAL_STORAGE_PARTNERS_KEY : `${companyId}_${LOCAL_STORAGE_PARTNERS_KEY}`;
+  const cid = (companyId || "").trim();
+  if (!cid) return [];
+  const isMatrix = cid === OFFICIAL_SMOKING_PODS_COMPANY_ID;
+  const key = isMatrix ? LOCAL_STORAGE_PARTNERS_KEY : `${cid}_${LOCAL_STORAGE_PARTNERS_KEY}`;
   try {
     const raw = localStorage.getItem(key);
     if (raw !== null) {
@@ -289,30 +291,33 @@ export function getLocalPartners(companyId?: string): Partner[] {
   } catch (e) {}
 
   if (isMatrix) {
-    saveLocalPartners(INITIAL_DEFAULT_PARTNERS, DEFAULT_COMPANY_ID);
+    saveLocalPartners(INITIAL_DEFAULT_PARTNERS, OFFICIAL_SMOKING_PODS_COMPANY_ID);
     return INITIAL_DEFAULT_PARTNERS;
   }
   return [];
 }
 
 export function saveLocalPartners(partners: Partner[], companyId?: string) {
-  const isMatrix = !companyId || companyId === DEFAULT_COMPANY_ID;
-  const key = isMatrix ? LOCAL_STORAGE_PARTNERS_KEY : `${companyId}_${LOCAL_STORAGE_PARTNERS_KEY}`;
+  const cid = (companyId || "").trim();
+  if (!cid) return;
+  const isMatrix = cid === OFFICIAL_SMOKING_PODS_COMPANY_ID;
+  const key = isMatrix ? LOCAL_STORAGE_PARTNERS_KEY : `${cid}_${LOCAL_STORAGE_PARTNERS_KEY}`;
   try {
     localStorage.setItem(key, JSON.stringify(partners));
   } catch (e) {}
 }
 
 export function getLocalPartnerTransactions(companyId?: string): PartnerTransaction[] {
-  const isMatrix = !companyId || companyId === DEFAULT_COMPANY_ID;
-  const key = isMatrix ? LOCAL_STORAGE_TRANSACTIONS_KEY : `${companyId}_${LOCAL_STORAGE_TRANSACTIONS_KEY}`;
+  const cid = (companyId || "").trim();
+  if (!cid) return [];
+  const isMatrix = cid === OFFICIAL_SMOKING_PODS_COMPANY_ID;
+  const key = isMatrix ? LOCAL_STORAGE_TRANSACTIONS_KEY : `${cid}_${LOCAL_STORAGE_TRANSACTIONS_KEY}`;
   try {
     const raw = localStorage.getItem(key);
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
-        return parsed.filter((tx: any) => !tx.company_id || tx.company_id === targetCompanyId);
+        return parsed.filter((tx: any) => !tx.company_id || tx.company_id === cid);
       }
     }
   } catch (e) {}
@@ -320,8 +325,10 @@ export function getLocalPartnerTransactions(companyId?: string): PartnerTransact
 }
 
 export function saveLocalPartnerTransactions(transactions: PartnerTransaction[], companyId?: string) {
-  const isMatrix = !companyId || companyId === DEFAULT_COMPANY_ID;
-  const key = isMatrix ? LOCAL_STORAGE_TRANSACTIONS_KEY : `${companyId}_${LOCAL_STORAGE_TRANSACTIONS_KEY}`;
+  const cid = (companyId || "").trim();
+  if (!cid) return;
+  const isMatrix = cid === OFFICIAL_SMOKING_PODS_COMPANY_ID;
+  const key = isMatrix ? LOCAL_STORAGE_TRANSACTIONS_KEY : `${cid}_${LOCAL_STORAGE_TRANSACTIONS_KEY}`;
   try {
     localStorage.setItem(key, JSON.stringify(transactions));
   } catch (e) {}
@@ -330,7 +337,8 @@ export function saveLocalPartnerTransactions(transactions: PartnerTransaction[],
 // ─── Operações de Sócios (Supabase Primário com Isolamento por Company ID) ───
 
 export async function fetchPartners(companyId?: string): Promise<Partner[]> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return [];
   try {
     const { data, error } = await supabase
       .from("smoking_partners")
@@ -364,7 +372,10 @@ export async function createPartner(payload: {
   initialInvestment?: number;
   notes?: string | null;
 }): Promise<Partner> {
-  const targetCompanyId = payload.companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (payload.companyId || "").trim();
+  if (!targetCompanyId) {
+    throw new Error("Empresa não identificada na sessão para cadastrar sócio.");
+  }
   const newId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `partner_${Date.now()}`;
 
   const partnerPayload = {
@@ -427,7 +438,8 @@ export async function updatePartner(
   payload: Partial<Partner>,
   companyId?: string
 ): Promise<boolean> {
-  const targetCompanyId = companyId || payload.company_id || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || payload.company_id || "").trim();
+  if (!targetCompanyId) return false;
   const updateData: any = {
     updated_at: new Date().toISOString()
   };
@@ -462,7 +474,8 @@ export async function updatePartner(
 }
 
 export async function deletePartner(partnerId: string, companyId?: string): Promise<boolean> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return false;
   try {
     const { error } = await supabase
       .from("smoking_partners")
@@ -488,7 +501,8 @@ export async function deletePartner(partnerId: string, companyId?: string): Prom
 // ─── Operações de Transações Societárias (Supabase Primário — Leitura Segura e Não-Destrutiva) ───
 
 export async function fetchPartnerTransactions(companyId?: string): Promise<PartnerTransaction[]> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return [];
   try {
     const { data, error } = await supabase
       .from("smoking_partner_transactions")
@@ -543,7 +557,10 @@ export async function createPartnerTransaction(payload: {
   paymentStatus?: 'PAGO' | 'PENDENTE' | null;
   idempotencyKey?: string;
 }): Promise<PartnerTransaction> {
-  const targetCompanyId = payload.companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (payload.companyId || "").trim();
+  if (!targetCompanyId) {
+    throw new Error("Empresa não identificada na sessão para registrar movimentação societária.");
+  }
   const numericAmount = Number(payload.amount);
   if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
     throw new Error("O valor da movimentação deve ser um número válido maior que zero.");
@@ -738,7 +755,8 @@ export async function updatePartnerTransaction(
   payload: Partial<PartnerTransaction>,
   companyId?: string
 ): Promise<boolean> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return false;
   const updateData: any = {};
   if (payload.partner_id !== undefined) updateData.partner_id = payload.partner_id;
   if (payload.type !== undefined) updateData.type = payload.type;
@@ -770,7 +788,8 @@ export async function updatePartnerTransaction(
 }
 
 export async function deletePartnerTransaction(transactionId: string, companyId?: string): Promise<PartnerTransaction[]> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return [];
   try {
     const { error } = await supabase
       .from("smoking_partner_transactions")
@@ -801,7 +820,7 @@ export async function deletePartnerTransaction(transactionId: string, companyId?
 export function auditPartnerTransactionsIntegrity(
   transactions: PartnerTransaction[],
   partners: Partner[],
-  companyId: string = DEFAULT_COMPANY_ID
+  companyId: string = ""
 ): PartnerTransactionIntegrityReport {
   const missingCompanyId: PartnerTransactionIntegrityIssue[] = [];
   const unlinkedPartnerTransactions: PartnerTransactionIntegrityIssue[] = [];
@@ -960,7 +979,7 @@ export function calculatePartnersFinancials(params: {
     repurchases = [],
     totalFiadosPending = 0,
     payrollConfig,
-    companyId = DEFAULT_COMPANY_ID,
+    companyId = "",
     wholesaleRealCash = 0,
   } = params;
 

@@ -256,15 +256,20 @@ export const ReplenishmentPlannerModal: React.FC<ReplenishmentPlannerModalProps>
   useEffect(() => {
     if (!isOpen) return;
 
-    const targetCompanyId = companyId || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+    const targetCompanyId = companyId || "";
+    if (!targetCompanyId) return;
 
     // 1. Buscar produtos do estoque para auto-sugestão inteligente
     const loadStockSuggestions = async () => {
       try {
-        const { data: dbProducts } = await supabase
+        const isOfficial = targetCompanyId === "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+        let stockQ = supabase
           .from("smoking_products")
-          .select("id, name, brand, flavor, price, stock")
-          .or(`company_id.eq.${targetCompanyId},company_id.is.null`);
+          .select("id, name, brand, flavor, price, stock");
+        stockQ = isOfficial
+          ? stockQ.or(`company_id.eq.${targetCompanyId},company_id.is.null`)
+          : stockQ.eq("company_id", targetCompanyId);
+        const { data: dbProducts } = await stockQ;
 
         const costsMap = await fetchProductCostsMap(targetCompanyId);
 
@@ -648,7 +653,8 @@ export const ReplenishmentPlannerModal: React.FC<ReplenishmentPlannerModalProps>
       localStorage.setItem(LOCAL_STORAGE_GOALS_KEY, JSON.stringify(tempGoals));
     } catch (e) {}
 
-    const targetCompanyId = companyId || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+    const targetCompanyId = companyId || "";
+    if (!targetCompanyId) return;
     const curCycle = getCurrentCycle();
     const mTarget = Number(tempGoals.monthlyRevenueGoal) || 7000;
     const qTarget = Number((mTarget / 4).toFixed(2));
@@ -677,7 +683,8 @@ export const ReplenishmentPlannerModal: React.FC<ReplenishmentPlannerModalProps>
       localStorage.removeItem(LOCAL_STORAGE_GOALS_KEY);
     } catch (e) {}
 
-    const targetCompanyId = companyId || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+    const targetCompanyId = companyId || "";
+    if (!targetCompanyId) return;
     const curCycle = getCurrentCycle();
     saveWeeklyGoals(
       {
@@ -759,7 +766,11 @@ export const ReplenishmentPlannerModal: React.FC<ReplenishmentPlannerModalProps>
     setIsProcessingStockEntry(true);
     setShowConfirmStockEntryModal(false);
 
-    const targetCompanyId = companyId || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+    const targetCompanyId = companyId || "";
+    if (!targetCompanyId) {
+      setIsProcessingStockEntry(false);
+      return;
+    }
     let idempotencyKey = operationIdempotencyKey;
     if (!idempotencyKey) {
       idempotencyKey = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"

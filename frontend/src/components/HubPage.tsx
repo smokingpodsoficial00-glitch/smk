@@ -14,7 +14,7 @@ import {
   Sparkles,
   AlertTriangle
 } from "lucide-react";
-import { useStoreConfig } from "@/lib/useStoreConfig";
+import { useStoreConfig, isOfficialSmokingPodsConfig } from "@/lib/useStoreConfig";
 
 interface HubPageProps {
   onOpenMenu: () => void;
@@ -24,7 +24,8 @@ export function HubPage({ onOpenMenu }: HubPageProps) {
   const { config } = useStoreConfig();
   const [copied, setCopied] = useState(false);
 
-  const storeName = config?.store_name || "Smoking Pods";
+  const isOfficial = isOfficialSmokingPodsConfig(config);
+  const storeName = config?.store_name || "Nossa Loja";
   const rawPhone = config?.whatsapp_number?.replace(/\D/g, "") || "";
   const whatsappNumber = rawPhone.length >= 10 ? (rawPhone.startsWith("55") ? rawPhone : `55${rawPhone}`) : null;
   
@@ -33,8 +34,8 @@ export function HubPage({ onOpenMenu }: HubPageProps) {
     "Olá! Vim pelo Link da Bio e gostaria de ver os sabores disponíveis e fazer um pedido."
   )}` : null;
 
-  // Link para o Grupo VIP do WhatsApp
-  const vipGroupUrl = (config as any)?.vip_group_url || "https://chat.whatsapp.com/Bk2rFAAgHlvKgc8pQANqYg";
+  // Link para o Grupo VIP do WhatsApp (fallback oficial apenas para a Smoking Pods)
+  const vipGroupUrl = (config as any)?.vip_group_url || (isOfficial ? "https://chat.whatsapp.com/Bk2rFAAgHlvKgc8pQANqYg" : "");
 
   // Verificação dinâmica de status de funcionamento (Horário de SP)
   const isCurrentlyOpen = useMemo(() => {
@@ -60,12 +61,12 @@ export function HubPage({ onOpenMenu }: HubPageProps) {
   }, []);
 
   const handleShare = async () => {
-    const url = window.location.origin + "/hub";
+    const url = window.location.origin + "/hub" + window.location.search;
     if (navigator.share) {
       try {
         await navigator.share({
           title: storeName,
-          text: "Confira o catálogo e faça seu pedido na Smoking Pods!",
+          text: `Confira o catálogo e faça seu pedido na ${storeName}!`,
           url: url,
         });
         return;
@@ -200,33 +201,35 @@ export function HubPage({ onOpenMenu }: HubPageProps) {
           </a>
 
           {/* CTA 3: Entrar no Clube VIP do WhatsApp */}
-          <a
-            href={vipGroupUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group relative w-full text-left p-3.5 sm:p-5 rounded-xl sm:rounded-2xl bg-neutral-900/50 backdrop-blur-2xl border border-white/10 hover:border-amber-400/50 transition-all duration-300 hover:-translate-y-0.5 shadow-[0_8px_32px_rgba(0,0,0,0.4)] hover:shadow-[0_0_30px_rgba(251,191,36,0.15)] cursor-pointer block"
-          >
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 sm:px-2 sm:py-0.5 rounded-md bg-amber-400/10 text-amber-300 text-[8px] sm:text-[10px] font-bold uppercase tracking-wider border border-amber-400/20 backdrop-blur-md">
-                🔕 Grupo Silenciado
-              </span>
-              <ChevronRight className="size-3.5 sm:size-5 text-muted-foreground group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all" />
-            </div>
+          {vipGroupUrl && (
+            <a
+              href={vipGroupUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group relative w-full text-left p-3.5 sm:p-5 rounded-xl sm:rounded-2xl bg-neutral-900/50 backdrop-blur-2xl border border-white/10 hover:border-amber-400/50 transition-all duration-300 hover:-translate-y-0.5 shadow-[0_8px_32px_rgba(0,0,0,0.4)] hover:shadow-[0_0_30px_rgba(251,191,36,0.15)] cursor-pointer block"
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 sm:px-2 sm:py-0.5 rounded-md bg-amber-400/10 text-amber-300 text-[8px] sm:text-[10px] font-bold uppercase tracking-wider border border-amber-400/20 backdrop-blur-md">
+                  🔕 Grupo Silenciado
+                </span>
+                <ChevronRight className="size-3.5 sm:size-5 text-muted-foreground group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all" />
+              </div>
 
-            <div className="flex items-start gap-2.5 sm:gap-3.5 mt-1 sm:mt-2">
-              <div className="p-2 sm:p-3 rounded-lg sm:rounded-xl bg-elevated/80 backdrop-blur-md border border-white/10 text-amber-400 group-hover:bg-amber-400 group-hover:text-black transition-colors shrink-0">
-                <Crown className="size-4 sm:size-6" />
+              <div className="flex items-start gap-2.5 sm:gap-3.5 mt-1 sm:mt-2">
+                <div className="p-2 sm:p-3 rounded-lg sm:rounded-xl bg-elevated/80 backdrop-blur-md border border-white/10 text-amber-400 group-hover:bg-amber-400 group-hover:text-black transition-colors shrink-0">
+                  <Crown className="size-4 sm:size-6" />
+                </div>
+                <div className="flex flex-col min-w-0 pr-1 sm:pr-2">
+                  <h2 className="text-xs sm:text-base font-bold text-white tracking-tight leading-snug">
+                    Entrar no Clube VIP do WhatsApp
+                  </h2>
+                  <p className="text-[10px] sm:text-[13px] text-muted-foreground mt-0.5 leading-snug sm:leading-relaxed">
+                    Participe de sorteios, cupons de frete e avisos de novos estoques
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-col min-w-0 pr-1 sm:pr-2">
-                <h2 className="text-xs sm:text-base font-bold text-white tracking-tight leading-snug">
-                  Entrar no Clube VIP do WhatsApp
-                </h2>
-                <p className="text-[10px] sm:text-[13px] text-muted-foreground mt-0.5 leading-snug sm:leading-relaxed">
-                  Participe de sorteios, cupons de frete e avisos de novos estoques
-                </p>
-              </div>
-            </div>
-          </a>
+            </a>
+          )}
         </section>
 
         {/* 3. Badges de Autoridade & Prova Social (Grid 3 Colunas com Vidro Fosco) */}
@@ -234,7 +237,9 @@ export function HubPage({ onOpenMenu }: HubPageProps) {
           <div className="flex flex-col items-center text-center p-2 sm:p-3 rounded-lg sm:rounded-xl bg-neutral-900/50 backdrop-blur-2xl border border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.3)] gap-1 sm:gap-1.5">
             <Truck className="size-3.5 sm:size-5 text-white/80" />
             <h3 className="text-[10px] sm:text-xs font-bold text-white leading-tight">Delivery Rápido</h3>
-            <p className="text-[8px] sm:text-[10px] text-muted-foreground leading-tight">25 a 35 min em SBC</p>
+            <p className="text-[8px] sm:text-[10px] text-muted-foreground leading-tight">
+              {isOfficial ? "25 a 35 min em SBC" : "Entrega rápida"}
+            </p>
           </div>
 
           <div className="flex flex-col items-center text-center p-2 sm:p-3 rounded-lg sm:rounded-xl bg-neutral-900/50 backdrop-blur-2xl border border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.3)] gap-1 sm:gap-1.5">
@@ -271,7 +276,11 @@ export function HubPage({ onOpenMenu }: HubPageProps) {
             </div>
             <div className="flex flex-col text-[10px] sm:text-[13px]">
               <span className="font-semibold text-white">Região Atendida</span>
-              <span className="text-muted-foreground mt-0.5">São Bernardo do Campo & Grande ABC - SP (Uber Direct)</span>
+              <span className="text-muted-foreground mt-0.5">
+                {isOfficial
+                  ? "São Bernardo do Campo & Grande ABC - SP (Uber Direct)"
+                  : config?.address || "Consulte área de entrega pelo WhatsApp"}
+              </span>
             </div>
           </div>
         </section>

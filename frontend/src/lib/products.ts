@@ -89,13 +89,53 @@ try {
   }
 } catch {}
 
+export const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+const OFFICIAL_SMOKING_PODS_SLUGS = ["smoking-pods", "smoking-pods-01", "smokingpods"];
+
+export function getRequestedTenantSlugFromUrl(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    let slug = urlParams.get("loja") || "";
+    if (!slug) {
+      const host = window.location.hostname.toLowerCase();
+      if (!host.includes("localhost") && !host.includes("127.0.0.1") && !host.endsWith("vercel.app")) {
+        const parts = host.split(".");
+        if (parts.length >= 3 && !["www", "smoking-pods-catalogo", "admin", "app"].includes(parts[0])) {
+          slug = parts[0];
+        }
+      }
+    }
+    return slug.trim().toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+export function hasExplicitExternalTenantInUrl(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramCompany = (urlParams.get("company") || urlParams.get("c") || "").trim();
+    if (paramCompany && paramCompany !== OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+      return true;
+    }
+    const cleanSlug = getRequestedTenantSlugFromUrl();
+    if (cleanSlug && !OFFICIAL_SMOKING_PODS_SLUGS.includes(cleanSlug)) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 let _resolvedCompanyIdPromise: Promise<string> | null = null;
 
 export async function resolveCatalogCompanyId(): Promise<string> {
   if (_resolvedCompanyIdPromise) return _resolvedCompanyIdPromise;
 
   _resolvedCompanyIdPromise = (async () => {
-    const DEFAULT_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
     try {
       if (typeof window !== "undefined") {
         const urlParams = new URLSearchParams(window.location.search);
@@ -104,20 +144,12 @@ export async function resolveCatalogCompanyId(): Promise<string> {
           return paramCompany.trim();
         }
 
-        let slug = urlParams.get("loja");
-        if (!slug) {
-          const host = window.location.hostname.toLowerCase();
-          // Ignora localhost e domínios Vercel (onde o subdomínio é o nome do deploy Vercel, não o slug da loja)
-          if (!host.includes("localhost") && !host.includes("127.0.0.1") && !host.endsWith("vercel.app")) {
-            const parts = host.split(".");
-            if (parts.length >= 3 && !["www", "smoking-pods-catalogo", "admin", "app"].includes(parts[0])) {
-              slug = parts[0];
-            }
+        const cleanSlug = getRequestedTenantSlugFromUrl();
+        if (cleanSlug) {
+          if (OFFICIAL_SMOKING_PODS_SLUGS.includes(cleanSlug)) {
+            return OFFICIAL_SMOKING_PODS_COMPANY_ID;
           }
-        }
 
-        const cleanSlug = (slug || "").trim().toLowerCase();
-        if (cleanSlug && !["smoking-pods", "smoking-pods-01", "smokingpods"].includes(cleanSlug)) {
           try {
             const { data: vStoreData } = await supabase
               .from("public_store_config")
@@ -162,6 +194,11 @@ export async function resolveCatalogCompanyId(): Promise<string> {
           } catch (e) {
             console.warn("Erro ao buscar empresa por slug no catálogo:", e);
           }
+
+          // REGRA DE ISOLAMENTO MULTI-TENANT:
+          // Se foi solicitado um ?loja=slug ou subdomínio de outro tenant e ele não foi encontrado,
+          // NUNCA fazer fallback silencioso para a Smoking Pods!
+          return "";
         }
       }
 
@@ -172,7 +209,7 @@ export async function resolveCatalogCompanyId(): Promise<string> {
     } catch (e) {
       console.warn("Erro ao resolver empresa no catálogo:", e);
     }
-    return DEFAULT_ID;
+    return OFFICIAL_SMOKING_PODS_COMPANY_ID;
   })();
 
   return _resolvedCompanyIdPromise;
@@ -185,11 +222,14 @@ export function getCatalogCompanyId(): string {
     if (paramCompany && paramCompany.trim().length > 0) {
       return paramCompany.trim();
     }
+    if (hasExplicitExternalTenantInUrl()) {
+      return "";
+    }
   }
 
   const envCompanyId = import.meta.env.VITE_COMPANY_ID;
   if (!envCompanyId || typeof envCompanyId !== "string" || envCompanyId.trim().length === 0) {
-    return "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+    return OFFICIAL_SMOKING_PODS_COMPANY_ID;
   }
   return envCompanyId.trim();
 }
@@ -340,7 +380,8 @@ export async function fetchProductsFromSupabase(
   options?: { forceRefreshImages?: boolean }
 ): Promise<Product[]> {
   try {
-    const companyId = customCompanyId || (await resolveCatalogCompanyId());
+    const companyId = customCompanyId !== undefined ? customCompanyId : (await resolveCatalogCompanyId());
+    if (!companyId) return [];
 
     // Seleciona apenas colunas leves (23KB em 90ms em vez de 5.3MB de Base64 repetidos em 1820ms!)
     const lightCols = "id, name, brand, puffs, flavor, price, stock, is_active, promo_price, is_promotional, discount_pct";

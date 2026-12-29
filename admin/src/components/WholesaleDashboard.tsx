@@ -13,7 +13,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useStoreConfig } from "@/lib/useStoreConfig";
 import {
-  DEFAULT_COMPANY_ID,
+  OFFICIAL_SMOKING_PODS_COMPANY_ID,
   buildWholesaleResellerProfiles,
   computeWholesaleFinanceKPIs,
   createWholesaleCashflowEntry,
@@ -41,7 +41,7 @@ type WholesaleTabKey = "financeiro" | "pedidos" | "revendedores";
 export default function WholesaleDashboard() {
   const { company } = useAuth();
   const { config } = useStoreConfig();
-  const companyId = company?.id || DEFAULT_COMPANY_ID;
+  const companyId = company?.id || "";
   const storeName = config?.store_name || company?.name || "Smoking Pods";
 
   const [activeTab, setActiveTab] = useState<WholesaleTabKey>("financeiro");

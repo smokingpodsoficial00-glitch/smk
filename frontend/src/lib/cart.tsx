@@ -114,7 +114,7 @@ export function buildWhatsAppUrl(
   if (!cleanPhone || cleanPhone.length < 10) return null;
 
   const phone = cleanPhone.startsWith("55") ? cleanPhone : `55${cleanPhone}`;
-  const name = storeName || "Smoking Pods";
+  const name = storeName || "Nossa Loja";
   const storeTag = name.toUpperCase().replace(/\s+/g, "");
 
   const itemLines = items.map(i => `• ${i.quantity}x ${i.product.name} (${i.product.flavor})`).join("\n");

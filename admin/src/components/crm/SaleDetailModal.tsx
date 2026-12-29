@@ -7,6 +7,8 @@ import {
 import { formatBRL } from '@/lib/cart';
 import type { DetailedSale } from '@/lib/salesHistory';
 import { deleteOrderWithStockRestoration } from '@/lib/orders';
+import { useAuth } from '@/contexts/AuthContext';
+import { useStoreConfig } from '@/lib/useStoreConfig';
 
 interface SaleDetailModalProps {
   sale: DetailedSale | null;
@@ -16,8 +18,12 @@ interface SaleDetailModalProps {
 }
 
 export function SaleDetailModal({ sale, onClose, onDeleteSale }: SaleDetailModalProps) {
+  const { company } = useAuth();
+  const { config } = useStoreConfig(company?.id);
   const [isDeleting, setIsDeleting] = useState(false);
   if (!sale) return null;
+
+  const storeLabel = config?.store_name || company?.name || 'nossa loja';
 
   const orderDate = new Date(sale.created_at).toLocaleDateString('pt-BR');
   const orderTime = new Date(sale.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -256,7 +262,7 @@ export function SaleDetailModal({ sale, onClose, onDeleteSale }: SaleDetailModal
           </div>
 
           <a
-            href={`https://wa.me/${waNumber}?text=${encodeURIComponent(`Fala ${sale.client_name}, tudo certo? 💨 Passando pra falar sobre seu pedido na Smoking Pods!`)}`}
+            href={`https://wa.me/${waNumber}?text=${encodeURIComponent(`Fala ${sale.client_name}, tudo certo? 💨 Passando pra falar sobre seu pedido na ${storeLabel}!`)}`}
             target="_blank"
             rel="noopener noreferrer"
             className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs flex items-center gap-2 transition-all shadow-md shadow-emerald-500/20 cursor-pointer"

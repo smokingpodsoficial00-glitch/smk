@@ -127,7 +127,7 @@ export default function CRMDashboard() {
           onSaleSuccess={() => {
             setRefreshKey(prev => prev + 1);
           }}
-          companyId={company?.id || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5"}
+          companyId={company?.id}
         />
 
         {/* Modal 360 do Cliente */}

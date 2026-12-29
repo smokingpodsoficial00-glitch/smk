@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { fetchProductCostsMap } from "@/lib/productCosts";
 
-export const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+export const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 
 // ─── Regras Oficiais de Negócio — Atacado Smoking Pods ──────────────────────
 export const WHOLESALE_MIN_ORDER_QTY = 10;
@@ -640,7 +640,8 @@ export function buildWholesaleResellerProfiles(
 // ─── Referência Leve de Preços do Catálogo (Somente Leitura, sem imagens) ───
 
 export async function fetchRetailPriceReferences(companyId?: string): Promise<RetailPriceReference[]> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) return [];
   try {
     const [productsRes, costsMap] = await Promise.all([
       supabase
@@ -748,7 +749,10 @@ export async function loadWholesaleWorkspace(companyId?: string): Promise<{
   orders: WholesaleOrder[];
   cashflowEntries: WholesaleCashflowEntry[];
 }> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) {
+    return { storageMode: "local", clients: [], orders: [], cashflowEntries: [] };
+  }
   let storageMode: WholesaleStorageMode = "supabase";
 
   const [clientsRes, ordersRes, cashRes] = await Promise.all([
@@ -809,7 +813,10 @@ export async function saveWholesaleClient(
   payload: { id?: string; name: string; whatsapp: string; business_city?: string; notes?: string },
   companyId?: string
 ): Promise<WholesaleClient> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) {
+    throw new Error("Empresa não identificada na sessão para salvar revendedor.");
+  }
   const nowIso = new Date().toISOString();
   const normPhone = normalizeWholesalePhone(payload.whatsapp) || payload.whatsapp.trim();
   const current = readLocal<WholesaleClient>("clients", cid);
@@ -846,7 +853,8 @@ export async function saveWholesaleClient(
 }
 
 export async function deleteWholesaleClient(id: string, companyId?: string): Promise<void> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) return;
   const current = readLocal<WholesaleClient>("clients", cid);
   writeLocal("clients", cid, current.filter((c) => c.id !== id));
   try {
@@ -858,7 +866,8 @@ export async function deleteWholesaleResellerWithOrders(
   target: { clientId?: string | null; whatsapp?: string; name?: string },
   companyId?: string
 ): Promise<{ removedClientIds: string[]; removedOrderIds: string[] }> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) return { removedClientIds: [], removedOrderIds: [] };
   const normPhone = normalizeWholesalePhone(target.whatsapp);
   const normName = (target.name || "").trim().toLowerCase();
 
@@ -922,7 +931,10 @@ export async function createWholesaleOrder(
   },
   companyId?: string
 ): Promise<{ order: WholesaleOrder; client: WholesaleClient }> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) {
+    throw new Error("Empresa não identificada na sessão para registrar encomenda.");
+  }
   const nowIso = new Date().toISOString();
 
   const client = await saveWholesaleClient(
@@ -984,7 +996,8 @@ export async function updateWholesaleOrder(
   updates: Partial<WholesaleOrder>,
   companyId?: string
 ): Promise<WholesaleOrder | null> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) return null;
   const nowIso = new Date().toISOString();
   const current = readLocal<WholesaleOrder>("orders", cid);
   const existing = current.find((o) => o.id === id);
@@ -1027,7 +1040,8 @@ export async function updateWholesaleOrder(
 }
 
 export async function deleteWholesaleOrder(id: string, companyId?: string): Promise<void> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) return;
   const current = readLocal<WholesaleOrder>("orders", cid);
   writeLocal("orders", cid, current.filter((o) => o.id !== id));
   try {
@@ -1046,7 +1060,10 @@ export async function createWholesaleCashflowEntry(
   },
   companyId?: string
 ): Promise<WholesaleCashflowEntry> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) {
+    throw new Error("Empresa não identificada na sessão para registrar lançamento de atacado.");
+  }
   const nowIso = new Date().toISOString();
 
   const entry: WholesaleCashflowEntry = {
@@ -1072,7 +1089,8 @@ export async function createWholesaleCashflowEntry(
 }
 
 export async function deleteWholesaleCashflowEntry(id: string, companyId?: string): Promise<void> {
-  const cid = companyId || DEFAULT_COMPANY_ID;
+  const cid = (companyId || "").trim();
+  if (!cid) return;
   const current = readLocal<WholesaleCashflowEntry>("cashflow", cid);
   writeLocal("cashflow", cid, current.filter((e) => e.id !== id));
   try {

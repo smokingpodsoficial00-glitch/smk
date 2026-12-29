@@ -124,7 +124,7 @@ export function NewTransactionModal({
       await createPartnerTransaction({
         companyId,
         partnerId: isCompanyExpense ? null : partnerId,
-        partnerName: isCompanyExpense ? 'Empresa (Smoking Pods)' : selectedPartner?.name || null,
+        partnerName: isCompanyExpense ? 'Empresa' : selectedPartner?.name || null,
         type: selectedType,
         amount: numAmount,
         date,

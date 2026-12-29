@@ -1,7 +1,11 @@
-import { useStoreConfig } from "@/lib/useStoreConfig";
+import { useStoreConfig, isOfficialSmokingPodsConfig } from "@/lib/useStoreConfig";
 
 export function BlackFridayBanner() {
   const { config } = useStoreConfig();
+
+  if (!isOfficialSmokingPodsConfig(config)) {
+    return null;
+  }
 
   const vipGroupUrl = (config as any)?.vip_group_url || "https://chat.whatsapp.com/Bk2rFAAgHlvKgc8pQANqYg";
   const rawPhone = config?.whatsapp_number?.replace(/\D/g, "") || "";

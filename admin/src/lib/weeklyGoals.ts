@@ -9,7 +9,7 @@ import { type CycleDefinition, getSaoPauloDateParts, isOrderConcluded, isBlackli
 import { isOrderFiadoPending } from "./fiadoSales";
 
 export const SYSTEM_WEEKLY_GOALS_KEY = "__SYSTEM_SMK_WEEKLY_GOALS__";
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 
 export interface WeekDefinition {
   weekNumber: 1 | 2 | 3 | 4;
@@ -135,14 +135,15 @@ export function getCycleWeeks(cycle: CycleDefinition): WeekDefinition[] {
 /**
  * Chave de armazenamento persistente multi-tenant (v2 sincronizada com Supabase)
  */
-function getStorageKey(companyId?: string, cycleId?: string): string {
-  const cId = companyId || DEFAULT_COMPANY_ID;
+function getStorageKey(companyId?: string, cycleId?: string): string | null {
+  const cId = (companyId || "").trim();
+  if (!cId) return null;
   const cyc = cycleId || "current";
   return `smk_weekly_goals_v2_${cId}_${cyc}`;
 }
 
 function getLegacyStorageKey(companyId?: string, cycleId?: string): string {
-  const cId = companyId || "default";
+  const cId = (companyId || "default").trim();
   const cyc = cycleId || "current";
   return `smk_weekly_goals_${cId}_${cyc}`;
 }
@@ -150,13 +151,17 @@ function getLegacyStorageKey(companyId?: string, cycleId?: string): string {
 function saveLocalWeeklyGoalsCache(goals: WeeklyGoalsConfig, companyId?: string, cycleId?: string): void {
   try {
     const key = getStorageKey(companyId, cycleId);
+    if (!key) return;
     localStorage.setItem(key, JSON.stringify(goals));
 
-    // Também mantém o planejador de reposição sincronizado no mesmo navegador
-    const rawPlannerGoals = localStorage.getItem("smk_financial_goals_v1");
+    // Também mantém o planejador de reposição sincronizado no mesmo navegador (escopado por tenant)
+    const plannerKey = companyId === OFFICIAL_SMOKING_PODS_COMPANY_ID
+      ? "smk_financial_goals_v1"
+      : `smk_financial_goals_v1_${companyId}`;
+    const rawPlannerGoals = localStorage.getItem(plannerKey);
     const parsedPlanner = rawPlannerGoals ? JSON.parse(rawPlannerGoals) : {};
     localStorage.setItem(
-      "smk_financial_goals_v1",
+      plannerKey,
       JSON.stringify({
         ...parsedPlanner,
         monthlyRevenueGoal: goals.monthlyTarget,
@@ -173,6 +178,7 @@ function saveLocalWeeklyGoalsCache(goals: WeeklyGoalsConfig, companyId?: string,
 export function loadWeeklyGoals(companyId?: string, cycleId?: string): WeeklyGoalsConfig {
   try {
     const key = getStorageKey(companyId, cycleId);
+    if (!key) return { ...DEFAULT_WEEKLY_GOALS };
     const stored = localStorage.getItem(key);
     if (stored) {
       const parsed = JSON.parse(stored);
@@ -181,11 +187,11 @@ export function loadWeeklyGoals(companyId?: string, cycleId?: string): WeeklyGoa
       }
     }
 
-    // Migrar configuração personalizada da v1 caso não seja o antigo fallback de 8000/2000
-    const legacyKeys = [
-      getLegacyStorageKey(companyId, cycleId),
-      getLegacyStorageKey("default", cycleId),
-    ];
+    // Migrar configuração personalizada da v1 apenas do próprio tenant (legado "default" restrito à Smoking Pods)
+    const legacyKeys = [getLegacyStorageKey(companyId, cycleId)];
+    if (companyId === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+      legacyKeys.push(getLegacyStorageKey("default", cycleId));
+    }
     for (const lKey of legacyKeys) {
       const legacyRaw = localStorage.getItem(lKey);
       if (legacyRaw) {
@@ -214,7 +220,8 @@ export async function persistWeeklyGoalsToSupabase(
   companyId?: string,
   cycleId?: string
 ): Promise<boolean> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return false;
   const targetCycleId = cycleId || "current";
 
   const payloadItem: WeeklyGoalsConfig = {
@@ -298,7 +305,8 @@ export function syncWeeklyGoalsFromOrders(
   companyId?: string,
   cycleId?: string
 ): WeeklyGoalsConfig {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return { ...DEFAULT_WEEKLY_GOALS };
   const targetCycleId = cycleId || "current";
 
   if (Array.isArray(rawOrders)) {
@@ -353,7 +361,8 @@ export async function saveWeeklyGoals(
   companyId?: string,
   cycleId?: string
 ): Promise<void> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return;
   const targetCycleId = cycleId || "current";
 
   const toSave: WeeklyGoalsConfig = {

@@ -70,7 +70,8 @@ export function SalesHistoryTab() {
       }, 300);
     };
 
-    const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const targetCompanyId = company?.id || '';
+    if (!targetCompanyId) return;
     const channel = supabase
       .channel(`sales_history_${targetCompanyId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'smoking_orders' }, handleRealtime)

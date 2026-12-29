@@ -61,19 +61,19 @@ const OFFICIAL_TEMPLATES = [
     badge: 'Oficial • Anti-Ban',
     text: `Fala, [Nome]! Tranquilo, irmão? 💨
 Passando aqui porque já faz umas 3 semanas do seu último pedido... imaginei que seu pod já deve tá no fim ou piscando aí haha.
-Chegou reposição de sabores essa semana na loja! Se quiser dar uma olhada no que tem a pronta entrega pra hoje no ABC, tá na mão:
-📲 https://smokingproject01.vercel.app/?src=followup21d
+Chegou reposição de sabores essa semana na loja! Se quiser dar uma olhada no que tem a pronta entrega pra hoje, tá na mão:
+📲 [LINK_DO_CARDAPIO_VERCEL]
 Se precisar de recomendação de sabor gelado, só me dar um alô!`,
     variations: [
       `E aí, [Nome]! Beleza? ✌️
 Bateu 3 semanas do seu último pod com a gente e já viemos te salvar antes que você fique na mão no rolê!
 O estoque foi renovado essa semana com novidades (inclusive modelos com tela digital e opções Ice). Quer garantir o seu antes que os sabores mais pedidos esgotem?
 Dá uma olhada no cardápio de hoje:
-🛒 https://smokingproject01.vercel.app/?src=followup21d`,
+🛒 [LINK_DO_CARDAPIO_VERCEL]`,
       `Salve, [Nome]! Tudo em paz?
 Seu pod ainda tá aguentando o tranco ou já tá pedindo arrego? 😂
-Se já tiver precisando de reposição, hoje as entregas pelo Uber Direct tão saindo em menos de 30 minutos no ABC.
-Tabela atualizada aqui: https://smokingproject01.vercel.app/?src=followup21d
+Se já tiver precisando de reposição, hoje as entregas rápidas tão saindo voando!
+Tabela atualizada aqui: [LINK_DO_CARDAPIO_VERCEL]
 Qualquer coisa, só chamar!`
     ]
   },
@@ -81,7 +81,7 @@ Qualquer coisa, só chamar!`
     id: 'reposicao_ativa',
     title: 'Aviso de Recompra Rápido',
     badge: 'Timing de Uso',
-    text: `E aí [Nome]! Tudo certo? ✨\nPelo meu controle aqui, seu último pod já deve estar no final ou precisando de reposição!\n\nPra você não ficar na mão no meio da semana, quer que eu já separe uma novidade pra você?\n\n📦 Cardápio completo no ar: https://smokingproject01.vercel.app/?src=followup21d\nMe avisa aqui qual produto posso agilizar pro seu delivery!`,
+    text: `E aí [Nome]! Tudo certo? ✨\nPelo meu controle aqui, seu último pod já deve estar no final ou precisando de reposição!\n\nPra você não ficar na mão no meio da semana, quer que eu já separe uma novidade pra você?\n\n📦 Cardápio completo no ar: [LINK_DO_CARDAPIO_VERCEL]\nMe avisa aqui qual produto posso agilizar pro seu delivery!`,
   },
   {
     id: 'insta_grupo_vip',
@@ -344,7 +344,7 @@ export default function MarketingModule() {
   const [campaignFormStockOfferCount, setCampaignFormStockOfferCount] = useState<number>(1);
   
   // Link dinâmico do cardápio/catálogo para o multitenant
-  const isOfficialStore = !company?.id || company.id === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+  const isOfficialStore = company?.id === 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
   const companySlug = (company?.name || "").toLowerCase().trim().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-');
   const defaultCatalogUrl = isOfficialStore 
     ? 'https://smoking-pods-catalogo.vercel.app' 

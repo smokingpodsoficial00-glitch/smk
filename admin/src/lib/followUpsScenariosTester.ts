@@ -152,7 +152,7 @@ function resetSimulatedDb(): void {
 };
 
 import {
-  DEFAULT_COMPANY_ID,
+  OFFICIAL_SMOKING_PODS_COMPANY_ID as DEFAULT_COMPANY_ID,
   OFFICIAL_CATALOG_URL,
   REPLENISHMENT_CYCLE_DAYS,
   REPLENISHMENT_COPY_VARIATIONS,
@@ -475,7 +475,7 @@ async function runAllScenarios() {
   assert.equal(calculateDaysDiff(todayStr), 0);
   assert.equal(calculateDaysDiff(plus21Str), 21);
   assert.equal(calculateDaysDiff(yesterdayStr), -1);
-  assert.ok(getReplenishmentCopy('Carlos Teste', 0, 'Ignite V80').includes(OFFICIAL_CATALOG_URL));
+  assert.ok(getReplenishmentCopy('Carlos Teste', 0, 'Ignite V80', null, { companyId: DEFAULT_COMPANY_ID }).includes(OFFICIAL_CATALOG_URL));
 
   await updateFollowUp(dueSingle.id, { custom_message: 'Oi Carlos, texto customizado!' }, DEFAULT_COMPANY_ID);
   const loadedWithCustom = await fetchFollowUps(DEFAULT_COMPANY_ID);

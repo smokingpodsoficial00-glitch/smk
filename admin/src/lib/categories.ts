@@ -17,15 +17,14 @@ export interface ProductCategoryMapping {
 }
 
 export const DEFAULT_CATEGORIES: Category[] = [
-  { id: "11111111-1111-4111-a111-111111111111", name: "Mais Vendidos", slug: "mais-vendidos", badge_text: "⭐ Mais vendido", position: 1, company_id: "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5" },
-  { id: "22222222-2222-4222-a222-222222222222", name: "Lançamentos", slug: "lancamentos", badge_text: "✦ Novo", position: 2, company_id: "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5" },
-  { id: "33333333-3333-4333-a333-333333333333", name: "Destaques", slug: "destaques", badge_text: "Destaque", position: 3, company_id: "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5" },
-  { id: "44444444-4444-4444-a444-444444444444", name: "Promoções", slug: "promocoes", badge_text: "Oferta", position: 4, company_id: "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5" },
+  { id: "11111111-1111-4111-a111-111111111111", name: "Mais Vendidos", slug: "mais-vendidos", badge_text: "⭐ Mais vendido", position: 1, company_id: "" },
+  { id: "22222222-2222-4222-a222-222222222222", name: "Lançamentos", slug: "lancamentos", badge_text: "✦ Novo", position: 2, company_id: "" },
+  { id: "33333333-3333-4333-a333-333333333333", name: "Destaques", slug: "destaques", badge_text: "Destaque", position: 3, company_id: "" },
+  { id: "44444444-4444-4444-a444-444444444444", name: "Promoções", slug: "promocoes", badge_text: "Oferta", position: 4, company_id: "" },
 ];
 
 const LOCAL_STORAGE_CAT_KEY = "smk_product_categories_cache";
 const SYSTEM_KEY = "__SYSTEM_SMK_BEST_SELLERS__";
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const LIVE_CATALOG_CHANNEL = "smk_live_catalog_sync_v1";
 
@@ -111,7 +110,8 @@ export async function broadcastLiveCatalogSync(payload: {
  * Fallback: DEFAULT_CATEGORIES
  */
 export async function fetchCategories(companyId?: string): Promise<Category[]> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return [];
   try {
     const { data, error } = await supabase
       .from("smoking_categories")
@@ -135,7 +135,7 @@ export async function fetchCategories(companyId?: string): Promise<Category[]> {
   } catch (e) {
     console.warn("Erro ao buscar categorias do Supabase:", e);
   }
-  return DEFAULT_CATEGORIES;
+  return DEFAULT_CATEGORIES.map((c) => ({ ...c, company_id: targetCompanyId }));
 }
 
 /**
@@ -148,7 +148,8 @@ export async function fetchCategories(companyId?: string): Promise<Category[]> {
 export async function fetchProductCategoryMappings(companyId?: string): Promise<{
   productMap: Record<string, { category_ids: string[]; display_order: number }>;
 }> {
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return { productMap: {} };
   const result: Record<string, { category_ids: string[]; display_order: number }> = {};
 
   // 1. Ler mapeamentos sincronizados pelo admin na linha pública __STORE_CONFIG__
@@ -268,7 +269,8 @@ export async function updateModelCategories(params: {
   companyId?: string;
 }): Promise<boolean> {
   const { productIds, modelKey, categoryIds, displayOrder, companyId } = params;
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return false;
 
   // 1. Atualizar localStorage imediatamente (0ms)
   const currentLocal = getLocalCategoryMappings(targetCompanyId);

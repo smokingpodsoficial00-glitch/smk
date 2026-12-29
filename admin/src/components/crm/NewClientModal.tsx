@@ -40,7 +40,11 @@ export function NewClientModal({ isOpen, onClose, onClientCreated }: NewClientMo
 
     // Normalizar telefone com DDI 55
     const normalizedPhone = cleanDigits.startsWith('55') ? cleanDigits : `55${cleanDigits}`;
-    const effectiveCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const effectiveCompanyId = company?.id || '';
+    if (!effectiveCompanyId) {
+      setErrorMsg('Sessão da empresa não identificada. Recarregue a página.');
+      return;
+    }
 
     setLoading(true);
     try {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useStoreConfig } from "@/lib/useStoreConfig";
+import { useStoreConfig, isOfficialSmokingPodsConfig } from "@/lib/useStoreConfig";
 
 const SLIDE_INTERVAL_MS = 3300;
 const TRANSITION_MS = 700;
@@ -11,20 +11,16 @@ const WHOLESALE_MESSAGE =
 
 function useStoreLinks() {
   const { config } = useStoreConfig();
-  const storeName = config?.store_name || "Smoking Pods";
-  const isOfficialSmokingPods =
-    !config?.store_slug ||
-    ["smoking-pods", "smoking-pods-01", "smokingpods"].includes(config.store_slug.toLowerCase()) ||
-    storeName.toLowerCase().includes("smoking pods");
+  const isOfficialSmokingPods = isOfficialSmokingPodsConfig(config);
 
-  const vipGroupUrl = (config as any)?.vip_group_url || "https://chat.whatsapp.com/Bk2rFAAgHlvKgc8pQANqYg";
+  const vipGroupUrl = (config as any)?.vip_group_url || (isOfficialSmokingPods ? "https://chat.whatsapp.com/Bk2rFAAgHlvKgc8pQANqYg" : "");
   const rawPhone = config?.whatsapp_number?.replace(/\D/g, "") || "";
   const whatsappNumber = rawPhone.length >= 10 ? (rawPhone.startsWith("55") ? rawPhone : `55${rawPhone}`) : null;
 
   const indicateUrl = whatsappNumber
     ? `https://wa.me/${whatsappNumber}?text=${encodeURIComponent("Quero 5 reais off, tô indicando 5 amigos")}`
     : "#";
-  const wholesaleUrl = whatsappNumber
+  const wholesaleUrl = isOfficialSmokingPods && whatsappNumber
     ? `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(WHOLESALE_MESSAGE)}`
     : null;
 
@@ -309,19 +305,17 @@ export function HeroCarousel() {
   const blockClick = useCallback(() => dragMovedRef.current, []);
 
   const slides: { key: string; node: ReactNode }[] = useMemo(() => {
-    const list = [
+    if (!isOfficialSmokingPods) return [];
+    return [
       {
         key: "black-friday",
         node: <BlackFridaySlide vipGroupUrl={vipGroupUrl} indicateUrl={indicateUrl} blockClick={blockClick} />,
       },
-    ];
-    if (isOfficialSmokingPods) {
-      list.push({
+      {
         key: "revenda",
         node: <ResellerSlide wholesaleUrl={wholesaleUrl} blockClick={blockClick} />,
-      });
-    }
-    return list;
+      },
+    ];
   }, [isOfficialSmokingPods, vipGroupUrl, indicateUrl, wholesaleUrl, blockClick]);
 
   const count = slides.length;
@@ -427,6 +421,10 @@ export function HeroCarousel() {
   };
 
   const activeDot = hasLoop ? index % count : 0;
+
+  if (!isOfficialSmokingPods || count === 0) {
+    return null;
+  }
 
   return (
     <div className="mt-6 sm:mt-8 max-w-5xl xl:max-w-6xl mx-auto w-full px-2 sm:px-4">

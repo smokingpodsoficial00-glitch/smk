@@ -93,7 +93,8 @@ export function PredictiveReplenishment({ onSelectClient }: { onSelectClient: (c
       }, 300);
     };
 
-    const targetCompanyId = company?.id || 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
+    const targetCompanyId = company?.id;
+    if (!targetCompanyId) return;
     const channel = supabase
       .channel(`replenishment_orders_${targetCompanyId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'smoking_orders' }, handleRealtime)
@@ -278,7 +279,10 @@ export function PredictiveReplenishment({ onSelectClient }: { onSelectClient: (c
             const phoneClean = item.cleanPhone || item.phone.replace(/\D/g, '');
             // Rotaciona as 3 variações de copy com link oficial de 21d
             const copyIndex = (item.id || '').split('').reduce((acc: number, c: string) => acc + c.charCodeAt(0), 0) % 3;
-            const msg = getReplenishmentCopy(item.name, copyIndex);
+            const msg = getReplenishmentCopy(item.name, copyIndex, 'pod', null, {
+              companyId: company?.id,
+              storeName: company?.name,
+            });
             const waUrl = `https://wa.me/${phoneClean.startsWith('55') ? phoneClean : '55' + phoneClean}?text=${encodeURIComponent(msg)}`;
 
             return (

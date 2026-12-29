@@ -93,7 +93,7 @@ export function MobileManualSaleFlow({
   isLoadingData,
 }: MobileManualSaleFlowProps) {
   const { company } = useAuth();
-  const companyId = propCompanyId || company?.id || "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+  const companyId = propCompanyId || company?.id || "";
 
   // Fluxo em Etapas Progressivas
   const [currentStep, setCurrentStep] = useState<SaleStep>("CLIENT");
@@ -206,8 +206,12 @@ export function MobileManualSaleFlow({
     const loadData = async () => {
       setLoadingInitialData(true);
       setErrorMessage("");
+      if (!companyId) {
+        setLoadingInitialData(false);
+        return;
+      }
       try {
-        const isOfficialStore = !companyId || companyId === "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+        const isOfficialStore = companyId === "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 
         let prodsQuery = supabase
           .from("smoking_products")

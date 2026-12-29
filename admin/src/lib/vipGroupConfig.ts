@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 
 export const DEFAULT_VIP_GROUP_URL = "https://chat.whatsapp.com/Bk2rFAAgHlvKgc8pQANqYg";
 const SYSTEM_AUDIT_LOG_KEY = "__SYSTEM_VIP_OFFER_BROADCAST__";
-const DEFAULT_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
+const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 
 export interface GenerateVipOfferParams {
   brand: string;
@@ -56,15 +56,18 @@ export async function logVipOfferBroadcast(params: {
   companyId?: string;
 }): Promise<void> {
   const { productId, brand, name, flavor, originalPrice, promoPrice, discountPct, companyId } = params;
-  const targetCompanyId = companyId || DEFAULT_COMPANY_ID;
+  const targetCompanyId = (companyId || "").trim();
+  if (!targetCompanyId) return;
 
   try {
-    const { data: existingRows } = await supabase
+    let existingQuery = supabase
       .from("smoking_orders")
       .select("id, items")
-      .eq("client_phone", SYSTEM_AUDIT_LOG_KEY)
-      .or(`company_id.eq.${targetCompanyId},company_id.is.null`)
-      .limit(1);
+      .eq("client_phone", SYSTEM_AUDIT_LOG_KEY);
+    existingQuery = targetCompanyId === OFFICIAL_SMOKING_PODS_COMPANY_ID
+      ? existingQuery.or(`company_id.eq.${targetCompanyId},company_id.is.null`)
+      : existingQuery.eq("company_id", targetCompanyId);
+    const { data: existingRows } = await existingQuery.limit(1);
 
     let currentItems: any[] = [];
     let existingRowId: string | null = null;
