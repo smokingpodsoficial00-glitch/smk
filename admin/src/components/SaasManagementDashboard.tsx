@@ -1,5 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
+import {
+  SMK_PLANS,
+  resolveCompanyPlan,
+  formatPlanBRL,
+  getAsaasUrlForPlan,
+  OFFICIAL_PIX_KEY,
+  OFFICIAL_PIX_NAME,
+  type SmkPlanId,
+} from '../lib/plans';
 import { 
   Crown, 
   Search, 
@@ -72,6 +81,7 @@ export function SaasManagementDashboard() {
   const [selectedCompanyDetails, setSelectedCompanyDetails] = useState<CompanyData | null>(null);
   const [storeStats, setStoreStats] = useState<StoreStats | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
+  const [updatingPlanId, setUpdatingPlanId] = useState<SmkPlanId | null>(null);
 
   // Modal Gerador de Link de Ativação (Pix)
   const [showPixLinkModal, setShowPixLinkModal] = useState(false);
@@ -79,8 +89,10 @@ export function SaasManagementDashboard() {
   const [pixManagerName, setPixManagerName] = useState('');
   const [pixPhone, setPixPhone] = useState('');
   const [pixEmail, setPixEmail] = useState('');
-  const [pixPlan, setPixPlan] = useState<'gestao' | 'combo'>('combo');
+  const [pixPlan, setPixPlan] = useState<SmkPlanId>('combo');
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const saasCatalogBase = ((import.meta as any).env?.VITE_SAAS_CATALOG_BASE_URL || 'https://tabeladevalores-pods.vercel.app').replace(/\/+$/, '');
 
   // Função Canônica para identificar a loja matriz oficial Smoking Pods
   const isOfficialStore = (c: CompanyData): boolean => {
@@ -160,21 +172,25 @@ export function SaasManagementDashboard() {
   // Cálculo de MRR (ESTRITAMENTE CLIENTES PARCEIROS — A MATRIZ SMOKING PODS NÃO PAGA MENSALIDADE)
   const mrrData = useMemo(() => {
     let comboCount = 0;
+    let founderCount = 0;
     let gestaoCount = 0;
     let totalMrr = 0;
 
-    activeCompanies.forEach(comp => {
-      const isGestao = comp.template_type === 'gestao' || comp.payment_gateway?.plan === 'gestao';
-      if (isGestao) {
+    activeCompanies.forEach((comp) => {
+      const plan = resolveCompanyPlan(comp);
+      if (plan === 'gestao') {
         gestaoCount++;
-        totalMrr += 89.90;
+        totalMrr += SMK_PLANS.gestao.priceCartao;
+      } else if (plan === 'fundador') {
+        founderCount++;
+        totalMrr += SMK_PLANS.fundador.priceCartao;
       } else {
         comboCount++;
-        totalMrr += 119.90;
+        totalMrr += SMK_PLANS.combo.priceCartao;
       }
     });
 
-    return { comboCount, gestaoCount, totalMrr };
+    return { comboCount, founderCount, gestaoCount, totalMrr };
   }, [activeCompanies]);
 
   // Filtro de Busca e Status na Tabela
@@ -263,6 +279,46 @@ export function SaasManagementDashboard() {
       alert('Erro inesperado na exclusão: ' + err.message);
     } finally {
       setDeletingCompany(false);
+    }
+  };
+
+  // Alteração rápida de plano da loja pelo Master Admin (ex.: upgrade gestao -> combo/fundador)
+  const handleUpdateCompanyPlan = async (targetCompany: CompanyData, newPlan: SmkPlanId) => {
+    if (isOfficialStore(targetCompany)) return;
+    setUpdatingPlanId(newPlan);
+    try {
+      const mergedGateway = {
+        ...(targetCompany.payment_gateway && typeof targetCompany.payment_gateway === 'object'
+          ? targetCompany.payment_gateway
+          : {}),
+        plan: newPlan,
+        billing_cycle: 'mensal',
+        is_founder: newPlan === 'fundador',
+      };
+
+      const { error } = await supabase
+        .from('companies')
+        .update({
+          template_type: newPlan,
+          payment_gateway: mergedGateway,
+        })
+        .eq('id', targetCompany.id);
+
+      if (error) {
+        alert('Erro ao alterar plano da loja: ' + error.message);
+      } else {
+        const updatedCompany: CompanyData = {
+          ...targetCompany,
+          template_type: newPlan,
+          payment_gateway: mergedGateway,
+        };
+        setCompanies((prev) => prev.map((c) => (c.id === targetCompany.id ? updatedCompany : c)));
+        setSelectedCompanyDetails(updatedCompany);
+      }
+    } catch (err: any) {
+      alert('Erro inesperado ao alterar plano: ' + err.message);
+    } finally {
+      setUpdatingPlanId(null);
     }
   };
 
@@ -460,9 +516,9 @@ export function SaasManagementDashboard() {
       </div>
 
       {/* Plan Distribution Breakdown Banner */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         
-        {/* Plano SMK Pro Combo */}
+        {/* Plano SMK Pro */}
         <div className="bg-[#0b0b0b] border border-white/10 p-4 rounded-2xl flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="size-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-white">
@@ -470,17 +526,39 @@ export function SaasManagementDashboard() {
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="text-sm font-bold text-white">SMK Pro Combo</span>
+                <span className="text-sm font-bold text-white">SMK Pro</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-bold">
-                  Mais Vendido
+                  Carro-Chefe
                 </span>
               </div>
-              <span className="text-xs text-white/40">R$ 119,90/mês (Sistema + Catálogo na Bio)</span>
+              <span className="text-xs text-white/40">R$ 167/mês cartão · R$ 177 Pix</span>
             </div>
           </div>
           <div className="text-right">
             <div className="text-xl font-black text-white font-mono">{mrrData.comboCount}</div>
-            <span className="text-[10px] text-white/40">Lojas clientes</span>
+            <span className="text-[10px] text-white/40">Lojas</span>
+          </div>
+        </div>
+
+        {/* Plano SMK Pro Fundador */}
+        <div className="bg-[#0b0b0b] border border-amber-500/20 p-4 rounded-2xl flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="size-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-300">
+              <Crown className="size-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-bold text-white">SMK Pro Fundador</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 font-bold">
+                  12 meses
+                </span>
+              </div>
+              <span className="text-xs text-white/40">R$ 137/mês cartão · R$ 147 Pix</span>
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-xl font-black text-white font-mono">{mrrData.founderCount}</div>
+            <span className="text-[10px] text-white/40">Lojas</span>
           </div>
         </div>
 
@@ -494,12 +572,12 @@ export function SaasManagementDashboard() {
               <div className="flex items-center gap-1.5">
                 <span className="text-sm font-bold text-white">SMK Gestão</span>
               </div>
-              <span className="text-xs text-white/40">R$ 89,90/mês (ERP, Estoque & CRM Preditivo)</span>
+              <span className="text-xs text-white/40">R$ 119/mês cartão · R$ 127 Pix</span>
             </div>
           </div>
           <div className="text-right">
             <div className="text-xl font-black text-white font-mono">{mrrData.gestaoCount}</div>
-            <span className="text-[10px] text-white/40">Lojas clientes</span>
+            <span className="text-[10px] text-white/40">Lojas</span>
           </div>
         </div>
 
@@ -584,15 +662,20 @@ export function SaasManagementDashboard() {
                 const cleanPhone = (c.phone || '').replace(/\D/g, '');
                 const createdDate = c.created_at ? new Date(c.created_at).toLocaleDateString('pt-BR') : 'N/A';
                 const storeOrdersCount = ordersByCompany[c.id] || 0;
-                const planName = isMasterStore 
-                  ? 'Matriz Oficial' 
-                  : (c.template_type === 'gestao' ? 'SMK Gestão' : 'SMK Pro Combo');
+                const compPlan: SmkPlanId = resolveCompanyPlan(c);
+                const compPlanInfo = SMK_PLANS[compPlan];
+                const planName = isMasterStore ? 'Matriz Oficial' : compPlanInfo.shortName;
+                const renewalAsaasUrl = getAsaasUrlForPlan(compPlan);
+                const checkoutRenewalUrl = `https://smk-system.vercel.app/checkout?plano=${compPlan}`;
+                const catalogPreviewUrl = isMasterStore
+                  ? 'https://smoking-pods-catalogo.vercel.app/'
+                  : `${saasCatalogBase}/?loja=${c.name.toLowerCase().replace(/\s+/g, '-')}`;
 
-                const renewalWhatsAppText = `Olá ${c.manager_name || c.name}! Identificamos que a assinatura do seu sistema *SMK System* está suspensa.\n\n` +
+                const renewalWhatsAppText = `Olá ${c.manager_name || c.name}! Identificamos que a assinatura do seu plano *${compPlanInfo.name}* no *SMK System* está suspensa.\n\n` +
                   `Para regularizar seu acesso imediato:\n` +
-                  `💳 *Cartão de Crédito com Desconto*: https://www.asaas.com/c/57rnm1clcavvd8nc\n` +
-                  `📱 *Pix Chave*: cc0c1ec5-cf52-4481-ada0-af0a862a7462 (Eduardo de Oliveira Pizza)\n\n` +
-                  `Basta responder aqui com o comprovante que desbloqueamos seu sistema na hora com todos os seus produtos salvos! 🚀`;
+                  `💳 *Cartão (R$ ${formatPlanBRL(compPlanInfo.priceCartao)}/mês)*: ${renewalAsaasUrl || checkoutRenewalUrl}\n` +
+                  `📱 *Pix (R$ ${formatPlanBRL(compPlanInfo.pricePix)}/mês)*: ${OFFICIAL_PIX_KEY} (${OFFICIAL_PIX_NAME})\n\n` +
+                  `Basta responder aqui com o comprovante que desbloqueamos seu sistema na hora com todos os seus produtos salvos!`;
 
                 return (
                   <tr key={c.id} className="hover:bg-white/[0.02] transition-colors">
@@ -621,15 +704,17 @@ export function SaasManagementDashboard() {
                             <span className="text-[10px] text-white/40 font-mono">
                               ID: {c.id.slice(0, 8)}...
                             </span>
-                            <a
-                              href={`https://smoking-pods-catalogo.vercel.app/?loja=${c.name.toLowerCase().replace(/\s+/g, '-')}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[10px] text-emerald-400 hover:text-emerald-300 flex items-center gap-0.5 font-semibold"
-                            >
-                              <span>Ver Catálogo</span>
-                              <ExternalLink className="size-2.5" />
-                            </a>
+                            {(isMasterStore || compPlanInfo.hasCatalog) && (
+                              <a
+                                href={catalogPreviewUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[10px] text-emerald-400 hover:text-emerald-300 flex items-center gap-0.5 font-semibold"
+                              >
+                                <span>Ver Catálogo</span>
+                                <ExternalLink className="size-2.5" />
+                              </a>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -673,14 +758,16 @@ export function SaasManagementDashboard() {
                         <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold w-fit ${
                           isMasterStore
                             ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                            : planName === 'SMK Pro Combo'
-                              ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
-                              : 'bg-white/10 text-white/80 border border-white/20'
+                            : compPlan === 'fundador'
+                              ? 'bg-amber-500/15 text-amber-300 border border-amber-500/35'
+                              : compPlan === 'combo'
+                                ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-white/10 text-white/80 border border-white/20'
                         }`}>
                           <Sparkles className="size-2.5" /> {planName}
                         </span>
                         <span className="text-[10px] text-white/40 font-mono">
-                          {isMasterStore ? 'Isenta (Própria Loja)' : (planName === 'SMK Pro Combo' ? 'R$ 119,90/mês' : 'R$ 89,90/mês')}
+                          {isMasterStore ? 'Isenta (Própria Loja)' : `R$ ${formatPlanBRL(compPlanInfo.priceCartao)}/mês`}
                         </span>
                       </div>
                     </td>
@@ -988,16 +1075,65 @@ export function SaasManagementDashboard() {
               <div><strong>Onboarding Concluído:</strong> {selectedCompanyDetails.onboarding_done ? 'Sim ✅' : 'Pendente ⏳'}</div>
             </div>
 
+            {/* Seletor Rápido de Plano da Loja (Master Admin) */}
+            {!isOfficialStore(selectedCompanyDetails) && (
+              <div className="bg-[#141414] p-4 rounded-xl border border-white/10 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-white">Alterar Plano da Loja</span>
+                  <span className="text-[10px] font-mono text-white/50">
+                    Atual: {SMK_PLANS[resolveCompanyPlan(selectedCompanyDetails)].shortName}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['gestao', 'combo', 'fundador'] as SmkPlanId[]).map((pid) => {
+                    const pDef = SMK_PLANS[pid];
+                    const isCurrent = resolveCompanyPlan(selectedCompanyDetails) === pid;
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        disabled={updatingPlanId !== null || isCurrent}
+                        onClick={() => handleUpdateCompanyPlan(selectedCompanyDetails, pid)}
+                        className={`p-2 rounded-xl border text-left transition-all text-[11px] cursor-pointer disabled:cursor-default ${
+                          isCurrent
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300 font-bold'
+                            : 'border-white/10 bg-black/40 hover:border-white/30 text-white/75'
+                        }`}
+                      >
+                        <div className="font-bold truncate">{pDef.shortName}</div>
+                        <div className="text-[10px] font-mono opacity-75">
+                          {updatingPlanId === pid ? 'Salvando...' : `R$ ${formatPlanBRL(pDef.priceCartao)}`}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-white/40">
+                  Alterar entre Gestão e Pro/Fundador libera ou bloqueia o Catálogo Digital automaticamente.
+                </p>
+              </div>
+            )}
+
             <div className="flex items-center justify-between pt-2">
-              <a
-                href={`https://smoking-pods-catalogo.vercel.app/?loja=${selectedCompanyDetails.name.toLowerCase().replace(/\s+/g, '-')}`}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1.5"
-              >
-                <span>Visualizar Catálogo da Loja</span>
-                <ExternalLink className="size-3.5" />
-              </a>
+              {(isOfficialStore(selectedCompanyDetails) || SMK_PLANS[resolveCompanyPlan(selectedCompanyDetails)].hasCatalog) ? (
+                <a
+                  href={
+                    isOfficialStore(selectedCompanyDetails)
+                      ? 'https://smoking-pods-catalogo.vercel.app/'
+                      : `${saasCatalogBase}/?loja=${selectedCompanyDetails.name.toLowerCase().replace(/\s+/g, '-')}`
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1.5"
+                >
+                  <span>Visualizar Catálogo da Loja</span>
+                  <ExternalLink className="size-3.5" />
+                </a>
+              ) : (
+                <span className="text-[11px] text-white/40">
+                  Catálogo bloqueado (Plano SMK Gestão)
+                </span>
+              )}
 
               <button
                 type="button"
@@ -1085,28 +1221,42 @@ export function SaasManagementDashboard() {
 
               <div>
                 <label className="block text-white/70 font-semibold mb-1">Plano Adquirido</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setPixPlan('combo')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left ${
                       pixPlan === 'combo'
+                        ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
+                        : 'border-white/10 bg-[#141414] text-white/60'
+                    }`}
+                  >
+                    <div>SMK Pro</div>
+                    <div className="text-[10px] font-mono opacity-80">R$ 167 / R$ 177 Pix</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPixPlan('fundador')}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left ${
+                      pixPlan === 'fundador'
                         ? 'border-amber-500 bg-amber-500/20 text-amber-300'
                         : 'border-white/10 bg-[#141414] text-white/60'
                     }`}
                   >
-                    SMK Pro Combo (R$ 119,90)
+                    <div>SMK Fundador</div>
+                    <div className="text-[10px] font-mono opacity-80">R$ 137 / R$ 147 Pix</div>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPixPlan('gestao')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left ${
                       pixPlan === 'gestao'
-                        ? 'border-amber-500 bg-amber-500/20 text-amber-300'
+                        ? 'border-white/60 bg-white/15 text-white'
                         : 'border-white/10 bg-[#141414] text-white/60'
                     }`}
                   >
-                    SMK Gestão (R$ 89,90)
+                    <div>SMK Gestão</div>
+                    <div className="text-[10px] font-mono opacity-80">R$ 119 / R$ 127 Pix</div>
                   </button>
                 </div>
               </div>

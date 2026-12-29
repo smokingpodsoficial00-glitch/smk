@@ -16,20 +16,29 @@ import {
   User,
   Phone,
   Mail,
-  Clock,
-  ExternalLink,
-  Flame,
   ShieldAlert,
-  ArrowRight
+  ArrowRight,
+  Crown,
 } from 'lucide-react';
 import { generatePixPayload, generateQrCodeDataUrl } from '../lib/pixUtils';
+import {
+  SMK_PLANS,
+  normalizePlanId,
+  formatPlanBRL,
+  getPlanCheckoutAction,
+  OFFICIAL_PIX_KEY,
+  OFFICIAL_PIX_NAME,
+  COMMERCIAL_WHATSAPP_NUMBER,
+  type SmkPlanId,
+} from '../lib/plans';
 
 export function CheckoutPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialPlan = searchParams.get('plano') === 'gestao' ? 'gestao' : 'combo';
-  
-  const [selectedPlan, setSelectedPlan] = useState<'gestao' | 'combo'>(initialPlan);
-  // Default to 'cartao' as requested: best pricing, lowest churn, automatic renewal
+  const urlPlan = normalizePlanId(searchParams.get('plano'));
+  const showFounderOption = searchParams.get('plano')?.toLowerCase() === 'fundador';
+
+  const [selectedPlan, setSelectedPlan] = useState<SmkPlanId>(urlPlan);
+  const [founderUnlocked, setFounderUnlocked] = useState<boolean>(showFounderOption);
   const [paymentMethod, setPaymentMethod] = useState<'cartao' | 'pix'>('cartao');
 
   // Customer Form
@@ -40,106 +49,60 @@ export function CheckoutPage() {
 
   // UI state
   const [copied, setCopied] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(15 * 60); // 15 minutos de reserva do preço
-
-  // Dados Oficiais do Pix
-  const pixKeyOfficial = 'cc0c1ec5-cf52-4481-ada0-af0a862a7462';
-  const pixNameOfficial = 'Eduardo de Oliveira Pizza';
 
   useEffect(() => {
     document.title = 'Checkout Seguro | SMK System';
   }, []);
 
-  // Sync with URL query param
   useEffect(() => {
-    const p = searchParams.get('plano');
-    if (p === 'gestao' || p === 'combo') {
-      setSelectedPlan(p);
+    const raw = searchParams.get('plano');
+    if (raw) {
+      const normalized = normalizePlanId(raw);
+      setSelectedPlan(normalized);
+      if (normalized === 'fundador') {
+        setFounderUnlocked(true);
+      }
     }
   }, [searchParams]);
 
-  const handlePlanChange = (plan: 'gestao' | 'combo') => {
+  const handlePlanChange = (plan: SmkPlanId) => {
     setSelectedPlan(plan);
     setSearchParams({ plano: plan });
   };
 
-  // Timer countdown
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setTimeLeft(prev => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const formatTimer = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  };
-
-  // Plan Details with special discount on Credit Card
-  const planInfo = useMemo(() => {
-    if (selectedPlan === 'gestao') {
-      return {
-        name: 'Plano SMK Gestão',
-        pricePix: 97.00,
-        priceCartao: 89.90, // Desconto exclusivo no cartão
-        originalPrice: 147.00,
-        cartaoDiscount: 7.10,
-        description: 'Gestão Completa de Pedidos, Estoque, Finanças e CRM Preditivo',
-        features: [
-          'Painel Kanban de Pedidos (Preparando, Em Rota, Entregue)',
-          'CRM Preditivo com Radar de Ciclo do Pod',
-          'Radar de Estoque Parado & Sabores Encalhados',
-          'Painel Financeiro, DRE e Caixa Real em Tempo Real',
-          'Módulo de Divisão de Sócios e Proteção de Reposição',
-          'Suporte Técnico VIP via WhatsApp'
-        ],
-        asaasUrl: 'https://www.asaas.com/c/os30j2w50xq464tt'
-      };
-    }
-    return {
-      name: 'Plano SMK Pro Combo',
-      pricePix: 127.90,
-      priceCartao: 119.90, // Desconto exclusivo no cartão
-      originalPrice: 167.90,
-      cartaoDiscount: 8.00,
-      description: 'Sistema de Gestão Completo + Catálogo Digital Oficial na Bio',
-      features: [
-        'TUDO incluso no Plano Gestão de Pods',
-        'Catálogo Digital Oficial na Bio do Instagram',
-        'Estoque e Sabores Sincronizados em Tempo Real',
-        'Fotos Oficiais dos Modelos em Alta Resolução',
-        'Carrinho de Compras Pronto Direto no WhatsApp',
-        'Chega de Digitar Lista de Sabores Todo Santo Dia',
-        'Suporte Prioritário VIP via WhatsApp'
-      ],
-      asaasUrl: 'https://www.asaas.com/c/57rnm1clcavvd8nc'
-    };
-  }, [selectedPlan]);
-
+  const planInfo = SMK_PLANS[selectedPlan];
   const currentPrice = paymentMethod === 'cartao' ? planInfo.priceCartao : planInfo.pricePix;
+
+  // Ação do botão de Cartão: Asaas via VITE_ASAAS_*_URL ou fallback seguro para WhatsApp comercial
+  const cardCheckoutAction = useMemo(() => {
+    return getPlanCheckoutAction(selectedPlan, {
+      storeName: storeName.trim(),
+      managerName: managerName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+    });
+  }, [selectedPlan, storeName, managerName, phone, email]);
 
   // Pix Payload & QR Code com dados oficiais e padrão estático Bacen
   const pixPayload = useMemo(() => {
     return generatePixPayload({
-      pixKey: pixKeyOfficial,
+      pixKey: OFFICIAL_PIX_KEY,
       merchantName: 'EDUARDO DE OLIVEIRA PIZZA',
       merchantCity: 'SAO PAULO',
       amount: planInfo.pricePix,
-      txId: '***'
+      txId: '***',
     });
-  }, [planInfo, pixKeyOfficial]);
+  }, [planInfo]);
 
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
 
   useEffect(() => {
     let isMounted = true;
     generateQrCodeDataUrl(pixPayload, 360)
-      .then(url => {
+      .then((url) => {
         if (isMounted) setQrCodeDataUrl(url);
       })
-      .catch(err => {
+      .catch((err) => {
         console.error('Erro ao gerar QR Code local:', err);
       });
     return () => {
@@ -155,19 +118,20 @@ export function CheckoutPage() {
 
   // WhatsApp confirmation message para Pix
   const whatsappConfirmLink = useMemo(() => {
-    const text = `Olá! Acabei de realizar o Pix de R$ ${planInfo.pricePix.toFixed(2).replace('.', ',')} referente ao *${planInfo.name}* (Preço de Lançamento Vitalício)!\n\n` +
+    const founderNote = planInfo.isFounder ? ' (Condição Fundador — valor travado por 12 meses)' : '';
+    const text =
+      `Olá! Acabei de realizar o Pix de R$ ${formatPlanBRL(planInfo.pricePix)} referente ao *${planInfo.name}*${founderNote}!\n\n` +
       `*Dados da Minha Loja:*\n` +
       `• Loja: ${storeName || '(Nome da loja a preencher)'}\n` +
       `• Responsável: ${managerName || '(Nome do responsável)'}\n` +
       `• WhatsApp: ${phone || '(WhatsApp)'}\n` +
       `• E-mail: ${email || '(E-mail)'}\n\n` +
-      `Estou enviando o comprovante em anexo para liberar o meu acesso ao SMK System! 🚀`;
-    return `https://wa.me/5511977300561?text=${encodeURIComponent(text)}`;
+      `Estou enviando o comprovante em anexo para liberar o meu acesso ao SMK System!`;
+    return `https://wa.me/${COMMERCIAL_WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
   }, [planInfo, storeName, managerName, phone, email]);
 
   return (
     <div className="min-h-screen bg-[#050505] text-white font-sans antialiased selection:bg-white/20 selection:text-white overflow-x-hidden">
-      
       {/* Background Ambient Glow */}
       <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-white/[0.03] blur-[180px] rounded-full pointer-events-none" />
 
@@ -197,34 +161,42 @@ export function CheckoutPage() {
         </div>
       </header>
 
-      {/* Banner de Urgência & Preço Travado */}
-      <div className="bg-gradient-to-r from-emerald-950/40 via-[#0c0c0c] to-emerald-950/40 border-b border-white/10 py-2.5 px-3 sm:px-4 text-center">
+      {/* Faixa Informativa (Sem timer artificial / sem preço vitalício) */}
+      <div className="bg-gradient-to-r from-emerald-950/30 via-[#0c0c0c] to-emerald-950/30 border-b border-white/10 py-2.5 px-3 sm:px-4 text-center">
         <div className="max-w-6xl mx-auto flex items-center justify-center gap-2 sm:gap-3 text-xs flex-wrap">
-          <span className="flex items-center gap-1.5 text-emerald-400 font-bold uppercase tracking-wider text-[11px] shrink-0">
-            <Sparkles className="size-3.5" />
-            Preço Vitalício Congelado
-          </span>
-          <span className="text-white/40 hidden sm:inline">•</span>
-          <span className="text-white/70 text-[11px] sm:text-xs">
-            Vaga de lançamento reservada por:
-          </span>
-          <div className="inline-flex items-center gap-1 bg-[#141414] border border-[#2a2a2a] px-2 py-0.5 rounded-md font-mono text-xs font-bold text-white shadow-inner shrink-0">
-            <Clock className="size-3 text-emerald-400" />
-            <span>{formatTimer(timeLeft)}</span>
-          </div>
+          {selectedPlan === 'fundador' ? (
+            <>
+              <span className="flex items-center gap-1.5 text-amber-300 font-bold uppercase tracking-wider text-[11px] shrink-0">
+                <Crown className="size-3.5" />
+                Condição Fundador — Preço travado por 12 meses
+              </span>
+              <span className="text-white/35 hidden sm:inline">•</span>
+              <span className="text-white/70 text-[11px] sm:text-xs">
+                Exclusivo para as 5 primeiras lojas fundadoras do SMK Pro
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="flex items-center gap-1.5 text-emerald-400 font-bold uppercase tracking-wider text-[11px] shrink-0">
+                <ShieldCheck className="size-3.5" />
+                Sem Fidelidade • Garantia de 7 Dias
+              </span>
+              <span className="text-white/35 hidden sm:inline">•</span>
+              <span className="text-white/70 text-[11px] sm:text-xs">
+                Liberação imediata após confirmação do pagamento
+              </span>
+            </>
+          )}
         </div>
       </div>
 
       {/* Main Container */}
       <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-10">
-        
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-          
           {/* ==================================================================== */}
           {/* COLUNA ESQUERDA: PLANOS, DADOS & PAGAMENTO (7 COLUNAS)              */}
           {/* ==================================================================== */}
           <div className="lg:col-span-7 space-y-5 sm:space-y-6">
-            
             {/* 1. SELEÇÃO DO PLANO NO CHECKOUT */}
             <div className="bg-[#0b0b0b] border border-white/10 rounded-2xl p-4 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
@@ -235,8 +207,47 @@ export function CheckoutPage() {
                 <span className="text-xs text-emerald-400 font-mono font-bold">Sem Fidelidade</span>
               </div>
 
+              {/* Card Condição Fundador (quando acessado via ?plano=fundador) */}
+              {founderUnlocked && (
+                <button
+                  type="button"
+                  onClick={() => handlePlanChange('fundador')}
+                  className={`w-full p-4 rounded-xl border text-left transition-all relative overflow-hidden cursor-pointer ${
+                    selectedPlan === 'fundador'
+                      ? 'border-amber-400 bg-amber-500/10 ring-1 ring-amber-400/60 shadow-[0_0_25px_rgba(245,158,11,0.15)]'
+                      : 'border-amber-500/30 bg-[#121212] hover:border-amber-400/60 text-white/75'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300 mb-1">
+                        <Crown className="size-3.5" />
+                        <span>Condição Fundador • 5 primeiras vagas</span>
+                      </div>
+                      <div className="font-extrabold text-sm sm:text-base text-white">
+                        SMK Pro — Oferta Fundador
+                      </div>
+                      <div className="text-xs text-white/60 mt-0.5">
+                        SMK Pro completo (Gestão + Catálogo na Bio) com preço travado por 12 meses
+                      </div>
+                    </div>
+                    <div className="text-left sm:text-right">
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-xl sm:text-2xl font-extrabold text-white">
+                          R$ {paymentMethod === 'cartao' ? formatPlanBRL(SMK_PLANS.fundador.priceCartao) : formatPlanBRL(SMK_PLANS.fundador.pricePix)}
+                        </span>
+                        <span className="text-xs text-white/40">/mês</span>
+                      </div>
+                      <span className="text-[10px] text-amber-300 font-semibold block">
+                        Economia de R$ 30,00/mês por 12 meses
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Opção 1: Gestão */}
+                {/* Opção 1: SMK Gestão */}
                 <button
                   type="button"
                   onClick={() => handlePlanChange('gestao')}
@@ -247,24 +258,27 @@ export function CheckoutPage() {
                   }`}
                 >
                   <div className="font-bold text-sm text-white">SMK Gestão</div>
-                  <div className="text-xs text-white/50 mt-0.5">ERP, CRM & Estoque</div>
-                  
+                  <div className="text-xs text-white/50 mt-0.5">ERP, Estoque, Financeiro, Fiado & CRM</div>
+
                   <div className="mt-3">
                     <div className="flex items-baseline gap-1">
                       <span className="text-xl font-extrabold text-white">
-                        R$ {paymentMethod === 'cartao' ? '89,90' : '97,00'}
+                        R$ {paymentMethod === 'cartao' ? formatPlanBRL(SMK_PLANS.gestao.priceCartao) : formatPlanBRL(SMK_PLANS.gestao.pricePix)}
                       </span>
                       <span className="text-xs text-white/40">/mês</span>
                     </div>
                     {paymentMethod === 'cartao' && (
                       <span className="text-[10px] text-emerald-400 font-semibold block mt-0.5">
-                        🔥 Desconto de R$ 7,10 no Cartão
+                        Economia de R$ {formatPlanBRL(SMK_PLANS.gestao.cartaoDiscount)}/mês no Cartão
                       </span>
                     )}
+                    <span className="text-[10px] text-white/40 block mt-0.5">
+                      Sem Catálogo Digital na Bio
+                    </span>
                   </div>
                 </button>
 
-                {/* Opção 2: Pro Combo */}
+                {/* Opção 2: SMK Pro (Carro-Chefe / Recomendado) */}
                 <button
                   type="button"
                   onClick={() => handlePlanChange('combo')}
@@ -278,23 +292,26 @@ export function CheckoutPage() {
                     Recomendado
                   </div>
                   <div className="font-bold text-sm text-white flex items-center gap-1.5">
-                    <span>SMK Pro Combo</span>
+                    <span>SMK Pro</span>
                     <Sparkles className="size-3 text-white" />
                   </div>
-                  <div className="text-xs text-emerald-400 font-medium mt-0.5">+ Catálogo Digital na Bio</div>
-                  
+                  <div className="text-xs text-emerald-400 font-medium mt-0.5">Gestão + Catálogo Digital na Bio</div>
+
                   <div className="mt-3">
                     <div className="flex items-baseline gap-1">
                       <span className="text-xl font-extrabold text-white">
-                        R$ {paymentMethod === 'cartao' ? '119,90' : '127,90'}
+                        R$ {paymentMethod === 'cartao' ? formatPlanBRL(SMK_PLANS.combo.priceCartao) : formatPlanBRL(SMK_PLANS.combo.pricePix)}
                       </span>
                       <span className="text-xs text-white/40">/mês</span>
                     </div>
                     {paymentMethod === 'cartao' && (
                       <span className="text-[10px] text-emerald-400 font-semibold block mt-0.5">
-                        🔥 Desconto de R$ 8,00 no Cartão
+                        Economia de R$ {formatPlanBRL(SMK_PLANS.combo.cartaoDiscount)}/mês no Cartão
                       </span>
                     )}
+                    <span className="text-[10px] text-white/40 block mt-0.5">
+                      Carrinho no WhatsApp + Suporte VIP
+                    </span>
                   </div>
                 </button>
               </div>
@@ -318,7 +335,7 @@ export function CheckoutPage() {
                       type="text"
                       value={storeName}
                       onChange={(e) => setStoreName(e.target.value)}
-                      placeholder="Ex: Smoking Pods ABC"
+                      placeholder="Ex: Império Tabacaria & Delivery"
                       className="w-full bg-[#121212] border border-white/10 rounded-xl py-3 pl-10 pr-3 text-sm text-white placeholder:text-white/20 focus:outline-none focus:border-white/50 transition-colors"
                     />
                   </div>
@@ -334,7 +351,7 @@ export function CheckoutPage() {
                       type="text"
                       value={managerName}
                       onChange={(e) => setManagerName(e.target.value)}
-                      placeholder="Ex: Gabriel Dias"
+                      placeholder="Ex: Carlos Henrique"
                       className="w-full bg-[#121212] border border-white/10 rounded-xl py-3 pl-10 pr-3 text-sm text-white placeholder:text-white/20 focus:outline-none focus:border-white/50 transition-colors"
                     />
                   </div>
@@ -350,7 +367,7 @@ export function CheckoutPage() {
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="Ex: (11) 97730-0561"
+                      placeholder="Ex: (11) 99999-9999"
                       className="w-full bg-[#121212] border border-white/10 rounded-xl py-3 pl-10 pr-3 text-sm text-white placeholder:text-white/20 focus:outline-none focus:border-white/50 transition-colors"
                     />
                   </div>
@@ -366,7 +383,7 @@ export function CheckoutPage() {
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Ex: loja@gmail.com"
+                      placeholder="Ex: contato@sualoja.com"
                       className="w-full bg-[#121212] border border-white/10 rounded-xl py-3 pl-10 pr-3 text-sm text-white placeholder:text-white/20 focus:outline-none focus:border-white/50 transition-colors"
                     />
                   </div>
@@ -374,7 +391,7 @@ export function CheckoutPage() {
               </div>
             </div>
 
-            {/* 3. FORMA DE PAGAMENTO (CARTÃO COM DESCONTO OU PIX) */}
+            {/* 3. FORMA DE PAGAMENTO (CARTÃO RECORRENTE OU PIX) */}
             <div className="bg-[#0b0b0b] border border-white/10 rounded-2xl p-4 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-white/80 flex items-center gap-2">
@@ -386,8 +403,6 @@ export function CheckoutPage() {
 
               {/* Tabs de Seleção de Pagamento */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-[#121212] p-1.5 rounded-xl border border-white/5">
-                
-                {/* Botão Tab Cartão de Crédito (DESTAQUE MÁXIMO) */}
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cartao')}
@@ -399,19 +414,18 @@ export function CheckoutPage() {
                 >
                   <div className="flex items-center gap-1.5">
                     <CreditCard className="size-4" />
-                    <span>Cartão de Crédito</span>
+                    <span>Cartão Recorrente</span>
                     <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md ${
                       paymentMethod === 'cartao' ? 'bg-emerald-600 text-white' : 'bg-emerald-500/20 text-emerald-400'
                     }`}>
-                      Mais Barato
+                      Menor Valor
                     </span>
                   </div>
                   <span className="text-[11px] font-mono font-extrabold">
-                    R$ {planInfo.priceCartao.toFixed(2).replace('.', ',')}/mês
+                    R$ {formatPlanBRL(planInfo.priceCartao)}/mês
                   </span>
                 </button>
 
-                {/* Botão Tab Pix */}
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('pix')}
@@ -423,77 +437,73 @@ export function CheckoutPage() {
                 >
                   <div className="flex items-center gap-1.5">
                     <QrCode className="size-4" />
-                    <span>Pix Instantâneo</span>
+                    <span>Pix Mensal</span>
                   </div>
-                  <span className="text-[11px] font-mono text-white/60">
-                    R$ {planInfo.pricePix.toFixed(2).replace('.', ',')}/mês
+                  <span className={`text-[11px] font-mono ${paymentMethod === 'pix' ? 'text-black/70 font-extrabold' : 'text-white/60'}`}>
+                    R$ {formatPlanBRL(planInfo.pricePix)}/mês
                   </span>
                 </button>
-
               </div>
 
-              {/* ================================================================ */}
-              {/* CONTEÚDO DA ABA CARTÃO DE CRÉDITO (RECOMENDADO / ASAAS)           */}
-              {/* ================================================================ */}
+              {/* CONTEÚDO CARTÃO RECORRENTE */}
               {paymentMethod === 'cartao' && (
                 <div className="space-y-4 pt-1 animate-in fade-in-50 duration-200">
-                  
-                  {/* Banner de Vantagens do Cartão */}
                   <div className="bg-gradient-to-r from-emerald-950/30 via-[#101914] to-emerald-950/30 border border-emerald-500/30 rounded-2xl p-4 sm:p-5 space-y-3">
                     <div className="flex items-center gap-2 text-emerald-400 font-extrabold text-xs uppercase tracking-wider">
-                      <Flame className="size-4 text-emerald-400 fill-emerald-400/20" />
-                      <span>Por que 87% dos lojistas preferem o Cartão de Crédito?</span>
+                      <CreditCard className="size-4 text-emerald-400" />
+                      <span>Vantagens da assinatura recorrente no cartão</span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-white/80">
                       <div className="flex items-start gap-2">
                         <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                        <span><strong>Preço Reduzido:</strong> De R$ {planInfo.pricePix.toFixed(2).replace('.', ',')} por apenas <strong>R$ {planInfo.priceCartao.toFixed(2).replace('.', ',')}/mês</strong>.</span>
+                        <span><strong>Menor Mensalidade:</strong> R$ {formatPlanBRL(planInfo.priceCartao)}/mês (economia de R$ {formatPlanBRL(planInfo.cartaoDiscount)}/mês frente ao Pix).</span>
                       </div>
                       <div className="flex items-start gap-2">
                         <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                        <span><strong>Zero Risco de Bloqueio:</strong> Débito automático mensal sem risco de seu catálogo ou painel saírem do ar por esquecimento.</span>
+                        <span><strong>Operação Contínua:</strong> Renovação automática mensal sem risco de pausa por esquecimento de boleto ou Pix.</span>
                       </div>
                       <div className="flex items-start gap-2">
                         <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                        <span><strong>Não Ocupa o Limite:</strong> É uma assinatura (como Netflix), consome apenas a mensalidade do mês, sem travar seu limite anual.</span>
+                        <span><strong>Não Ocupa o Limite Total:</strong> Cobrança mensal recorrente — utiliza apenas o valor da mensalidade no mês.</span>
                       </div>
                       <div className="flex items-start gap-2">
                         <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                        <span><strong>100% Flexível:</strong> Cancele a qualquer momento com 1 clique, sem letras miúdas ou fidelidade.</span>
+                        <span><strong>Sem Fidelidade:</strong> Cancele quando quiser, sem multas ou burocracia.</span>
                       </div>
                     </div>
                   </div>
 
-                  {/* Botão de Redirecionamento ao Asaas */}
                   <div className="pt-1">
                     <a
-                      href={planInfo.asaasUrl}
+                      href={cardCheckoutAction.url}
                       target="_blank"
                       rel="noreferrer"
                       className="w-full bg-white hover:bg-slate-100 text-black font-black py-4 px-4 rounded-xl text-sm sm:text-base transition-all shadow-[0_0_30px_rgba(255,255,255,0.3)] hover:shadow-[0_0_40px_rgba(255,255,255,0.5)] flex items-center justify-center gap-2 active:scale-95 cursor-pointer text-center"
                     >
-                      <span>Pagar {planInfo.name} com Desconto por R$ {planInfo.priceCartao.toFixed(2).replace('.', ',')}</span>
+                      <span>
+                        {cardCheckoutAction.isAsaas
+                          ? `Assinar ${planInfo.shortName} no Cartão por R$ ${formatPlanBRL(planInfo.priceCartao)}/mês`
+                          : `Solicitar Link do Cartão — ${planInfo.shortName} (R$ ${formatPlanBRL(planInfo.priceCartao)}/mês)`}
+                      </span>
                       <ArrowRight className="size-4 shrink-0" />
                     </a>
                     <p className="text-[11px] text-center text-white/40 mt-2">
-                      Ambiente seguro processado pela plataforma oficial de pagamentos do Asaas.
+                      {cardCheckoutAction.isAsaas
+                        ? 'Ambiente seguro processado pela plataforma oficial de pagamentos Asaas.'
+                        : 'Você será direcionado ao WhatsApp oficial com seu plano e valor já preenchidos para receber o link seguro do cartão.'}
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* ================================================================ */}
-              {/* CONTEÚDO DA ABA PIX (CHAVE REAL EDUARDO DE OLIVEIRA PIZZA)       */}
-              {/* ================================================================ */}
+              {/* CONTEÚDO PIX */}
               {paymentMethod === 'pix' && (
                 <div className="space-y-4 pt-1 animate-in fade-in-50 duration-200">
-                  
-                  {/* Aviso de que no cartão tem desconto */}
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <ShieldAlert className="size-4 shrink-0" />
-                      <span>Dica: Pague no Cartão de Crédito e ganhe desconto por <strong>R$ {planInfo.priceCartao.toFixed(2).replace('.', ',')}/mês</strong>!</span>
+                      <span>Dica: no cartão recorrente você paga <strong>R$ {formatPlanBRL(planInfo.priceCartao)}/mês</strong>.</span>
                     </div>
                     <button
                       type="button"
@@ -506,7 +516,6 @@ export function CheckoutPage() {
 
                   {/* Bloco QR Code e Instruções */}
                   <div className="bg-[#121212] border border-emerald-500/20 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-5 sm:gap-6">
-                    {/* QR Code Container (Gerado localmente em alta resolução) */}
                     <div className="p-3 bg-white rounded-xl shadow-[0_0_25px_rgba(255,255,255,0.15)] shrink-0 flex items-center justify-center min-w-40 min-h-40">
                       {qrCodeDataUrl ? (
                         <img
@@ -521,7 +530,6 @@ export function CheckoutPage() {
                       )}
                     </div>
 
-                    {/* Instruções do Pix com Dados Reais */}
                     <div className="space-y-2.5 flex-1 text-center sm:text-left w-full">
                       <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold">
                         <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -529,14 +537,14 @@ export function CheckoutPage() {
                       </div>
 
                       <div>
-                        <div className="text-xs text-white/50">Valor da Assinatura:</div>
+                        <div className="text-xs text-white/50">Valor da Mensalidade (Pix):</div>
                         <div className="text-2xl font-extrabold text-white">
-                          R$ {planInfo.pricePix.toFixed(2).replace('.', ',')}
+                          R$ {formatPlanBRL(planInfo.pricePix)}
                         </div>
                       </div>
 
                       <div className="text-xs text-white/70 bg-black/40 p-2.5 rounded-lg border border-white/5 font-mono text-[11px]">
-                        <div><strong>Titular:</strong> {pixNameOfficial}</div>
+                        <div><strong>Titular:</strong> {OFFICIAL_PIX_NAME}</div>
                       </div>
 
                       <div className="text-[11px] text-white/50 leading-relaxed">
@@ -545,7 +553,7 @@ export function CheckoutPage() {
                     </div>
                   </div>
 
-                  {/* Pix Copia e Cola Input + Copiar */}
+                  {/* Pix Copia e Cola */}
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold text-white/70">
                       Código Pix Copia e Cola Oficial:
@@ -577,7 +585,7 @@ export function CheckoutPage() {
                     </div>
                   </div>
 
-                  {/* Botão de Liberação de Acesso no WhatsApp */}
+                  {/* Botão de Liberação no WhatsApp */}
                   <div className="pt-2">
                     <a
                       href={whatsappConfirmLink}
@@ -594,58 +602,61 @@ export function CheckoutPage() {
                   </div>
                 </div>
               )}
-
             </div>
-
           </div>
 
           {/* ==================================================================== */}
           {/* COLUNA DIREITA: RESUMO DO PEDIDO & GARANTIAS (5 COLUNAS)             */}
           {/* ==================================================================== */}
           <div className="lg:col-span-5 space-y-5 sm:space-y-6 lg:sticky lg:top-20">
-            
-            {/* Card de Resumo Financeiro */}
             <div className="bg-[#0b0b0b] border-2 border-white/30 rounded-3xl p-5 sm:p-7 shadow-[0_0_40px_rgba(255,255,255,0.08)] space-y-5">
-              
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-mono uppercase tracking-widest text-white/50">Resumo da Assinatura</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
-                    Preço Vitalício
-                  </span>
+                  {planInfo.isFounder ? (
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300">
+                      Condição Fundador — 12 meses travados
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
+                      Plano Mensal
+                    </span>
+                  )}
                 </div>
                 <h3 className="text-xl font-black text-white mt-1">{planInfo.name}</h3>
                 <p className="text-xs text-white/50 mt-0.5">{planInfo.description}</p>
               </div>
 
               <div className="space-y-2 py-3.5 border-y border-white/10 text-xs">
-                <div className="flex justify-between text-white/60">
-                  <span>Valor normal pós-lançamento:</span>
-                  <span className="line-through text-white/40">
-                    R$ {planInfo.originalPrice.toFixed(2).replace('.', ',')}
-                  </span>
-                </div>
-                
+                {planInfo.isFounder && (
+                  <div className="flex justify-between text-white/60">
+                    <span>Valor padrão SMK Pro:</span>
+                    <span className="line-through text-white/40">
+                      R$ {formatPlanBRL(paymentMethod === 'cartao' ? SMK_PLANS.combo.priceCartao : SMK_PLANS.combo.pricePix)}/mês
+                    </span>
+                  </div>
+                )}
+
                 {paymentMethod === 'cartao' ? (
                   <div className="flex justify-between text-emerald-400 font-semibold">
-                    <span>Desconto no Cartão de Crédito:</span>
-                    <span>- R$ {(planInfo.originalPrice - planInfo.priceCartao).toFixed(2).replace('.', ',')}/mês</span>
+                    <span>Economia no Cartão Recorrente:</span>
+                    <span>- R$ {formatPlanBRL(planInfo.cartaoDiscount)}/mês</span>
                   </div>
                 ) : (
-                  <div className="flex justify-between text-emerald-400 font-semibold">
-                    <span>Desconto de lançamento:</span>
-                    <span>- R$ {(planInfo.originalPrice - planInfo.pricePix).toFixed(2).replace('.', ',')}/mês</span>
+                  <div className="flex justify-between text-white/60">
+                    <span>Modalidade selecionada:</span>
+                    <span className="font-semibold text-white">Pix Mensal</span>
                   </div>
                 )}
 
                 <div className="flex justify-between items-baseline pt-2 text-sm text-white font-bold">
-                  <span>Total hoje:</span>
+                  <span>Total mensal:</span>
                   <div className="text-right">
                     <span className="text-2xl sm:text-3xl font-extrabold text-white">
-                      R$ {currentPrice.toFixed(2).replace('.', ',')}
+                      R$ {formatPlanBRL(currentPrice)}
                     </span>
                     <span className="text-xs text-white/40 block font-normal">
-                      {paymentMethod === 'cartao' ? 'por mês (no cartão com desconto)' : 'por mês (no Pix)'}
+                      {paymentMethod === 'cartao' ? 'por mês (cartão recorrente)' : 'por mês (no Pix)'}
                     </span>
                   </div>
                 </div>
@@ -668,9 +679,9 @@ export function CheckoutPage() {
               <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 flex items-start gap-3 text-xs">
                 <ShieldCheck className="size-5 text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="text-white block font-bold">Garantia Blindada de 7 Dias</strong>
+                  <strong className="text-white block font-bold">Garantia Incondicional de 7 Dias</strong>
                   <span className="text-white/60 text-[11px] leading-relaxed">
-                    Se você não sentir sua loja mais organizada e profissional na primeira semana, devolvemos 100% do seu dinheiro sem perguntas.
+                    Se você não sentir sua loja mais organizada na primeira semana, devolvemos 100% do seu pagamento sem burocracia.
                   </span>
                 </div>
               </div>
@@ -681,10 +692,9 @@ export function CheckoutPage() {
                   🔒 Criptografia SSL
                 </div>
                 <div className="p-2 rounded-lg bg-[#141414] border border-white/5">
-                  ⚡ Setup em 5 minutos
+                  ⚡ Liberação imediata após confirmação
                 </div>
               </div>
-
             </div>
 
             {/* Card de Suporte / Dúvidas */}
@@ -697,7 +707,7 @@ export function CheckoutPage() {
                 </div>
               </div>
               <a
-                href="https://wa.me/5511977300561?text=Ol%C3%A1!%20Estou%20na%20p%C3%A1gina%20de%20checkout%20do%20SMK%20System%20e%20preciso%20de%20ajuda%20para%20concluir%20a%20assinatura."
+                href={`https://wa.me/${COMMERCIAL_WHATSAPP_NUMBER}?text=${encodeURIComponent('Olá! Estou na página de checkout do SMK System e preciso de ajuda para concluir a assinatura.')}`}
                 target="_blank"
                 rel="noreferrer"
                 className="text-emerald-400 hover:text-emerald-300 font-bold underline underline-offset-2 shrink-0"
@@ -705,11 +715,8 @@ export function CheckoutPage() {
                 Chamar Suporte
               </a>
             </div>
-
           </div>
-
         </div>
-
       </main>
 
       {/* Footer Minimalista */}
@@ -719,7 +726,6 @@ export function CheckoutPage() {
           Pagamentos processados com segurança via Pix Banco Central e Asaas IP S.A.
         </div>
       </footer>
-
     </div>
   );
 }

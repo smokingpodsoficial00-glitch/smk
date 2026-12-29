@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { normalizePlanId, SMK_PLANS } from '../lib/plans';
 import { 
   Building2, 
   User, 
@@ -32,6 +33,10 @@ export function AtivarContaPage() {
     searchParams.get('status') === 'success' ||
     Boolean(searchParams.get('token')) ||
     Boolean(searchParams.get('email'));
+
+  // Plano lido da URL (?plano=gestao | combo | fundador; padrão combo)
+  const selectedPlan = normalizePlanId(searchParams.get('plano'));
+  const selectedPlanInfo = SMK_PLANS[selectedPlan];
 
   // Form State pré-preenchido caso venha na URL
   const [companyName, setCompanyName] = useState(searchParams.get('loja') || searchParams.get('empresa') || '');
@@ -71,6 +76,7 @@ export function AtivarContaPage() {
       phone: phone.trim(),
       email: email.trim(),
       password,
+      plan: selectedPlan,
     });
 
     if (error) {
@@ -150,7 +156,7 @@ export function AtivarContaPage() {
         <div className="flex flex-col items-center text-center mb-6">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold mb-4 shadow-[0_0_20px_rgba(16,185,129,0.2)]">
             <CheckCircle2 className="size-4 text-emerald-400" />
-            <span>Pagamento Confirmado • Ativação Imediata</span>
+            <span>Pagamento Confirmado • {selectedPlanInfo.shortName}</span>
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">

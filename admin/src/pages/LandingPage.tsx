@@ -79,29 +79,8 @@ function ScreenshotOrFallback({
 }
 
 export function LandingPage() {
-  // Contagem regressiva de lançamento (dias, horas, minutos, segundos)
-  const [timeLeft, setTimeLeft] = useState({
-    days: 6,
-    hours: 14,
-    minutes: 35,
-    seconds: 22,
-  });
-
   useEffect(() => {
     document.title = 'SMK System | Gestão Completa, Catálogo Digital & Vendas';
-  }, []);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev.seconds > 0) return { ...prev, seconds: prev.seconds - 1 };
-        if (prev.minutes > 0) return { ...prev, minutes: 59, seconds: 59 };
-        if (prev.hours > 0) return { ...prev, hours: prev.hours - 1, minutes: 59, seconds: 59 };
-        if (prev.days > 0) return { ...prev, days: prev.days - 1, hours: 23, minutes: 59, seconds: 59 };
-        return prev;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
   }, []);
 
   // FAQ Accordion State
@@ -114,10 +93,6 @@ export function LandingPage() {
 
   const whatsappLink = "https://wa.me/5511977300561?text=Ol%C3%A1!%20Vi%20a%20p%C3%A1gina%20do%20SMK%20System%20e%20quero%20tirar%20algumas%20d%C3%BAvidas%20sobre%20o%20sistema.";
 
-  // Integração de Checkout Asaas com Fallback Seguro para Atendimento WhatsApp Oficial
-  const asaasGestaoLink = (import.meta.env.VITE_ASAAS_GESTAO_URL as string) || "https://wa.me/5511977300561?text=Ol%C3%A1!%20Quero%20assinar%20o%20Plano%20SMK%20Gest%C3%A3o%20de%20R$%2097/m%C3%AAs%20com%20o%20pre%C3%A7o%20de%20lan%C3%A7amento%20vital%C3%ADcio";
-  const asaasComboLink = (import.meta.env.VITE_ASAAS_COMBO_URL as string) || "https://wa.me/5511977300561?text=Ol%C3%A1!%20Quero%20garantir%20o%20Plano%20SMK%20Pro%20Combo%20de%20R$%20127,90/m%C3%AAs%20com%20Cat%C3%A1logo%20e%20pre%C3%A7o%20de%20lan%C3%A7amento%20vital%C3%ADcio";
-
   return (
     <div id="topo" className="min-h-screen bg-[#050505] text-white font-sans antialiased relative selection:bg-white/20 selection:text-white overflow-x-hidden">
       
@@ -128,33 +103,9 @@ export function LandingPage() {
       <div className="absolute top-[4400px] left-1/3 -translate-x-1/2 w-[700px] h-[700px] bg-white/[0.02] blur-[220px] rounded-full pointer-events-none" />
 
       {/* ==================================================================== */}
-      {/* 1 & 2. HEADER UNIFICADO (BANNER DE LANÇAMENTO + NAVBAR RESPONSIVA)   */}
+      {/* 1. HEADER / NAVBAR RESPONSIVA                                        */}
       {/* ==================================================================== */}
       <div className="sticky top-0 z-50 w-full backdrop-blur-xl bg-[#050505]/95 border-b border-[#161616]">
-        {/* Top Announcement Banner com Timer Regressivo */}
-        <div className="w-full bg-gradient-to-r from-emerald-950/30 via-[#0c0c0c] to-emerald-950/30 border-b border-white/5 py-2 px-3 sm:px-4 text-center">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-center gap-2 sm:gap-4 text-xs">
-            <div className="flex items-center gap-1.5 text-white font-extrabold uppercase tracking-wider text-[11px] shrink-0">
-              <Sparkles className="size-3.5 text-white animate-pulse" />
-              <span>Oferta de Lançamento:</span>
-            </div>
-            <span className="text-white/70 hidden md:inline shrink-0">
-              Trave sua mensalidade vitalícia sem reajustes pelos próximos 30 dias:
-            </span>
-            
-            {/* Countdown Badge */}
-            <div className="inline-flex items-center gap-1.5 bg-[#141414] border border-[#2a2a2a] px-2.5 py-0.5 rounded-lg font-mono text-[11px] font-bold text-white shadow-inner shrink-0">
-              <span className="text-white">{String(timeLeft.days).padStart(2, '0')}d</span>
-              <span className="text-white/30">:</span>
-              <span className="text-white">{String(timeLeft.hours).padStart(2, '0')}h</span>
-              <span className="text-white/30">:</span>
-              <span className="text-white">{String(timeLeft.minutes).padStart(2, '0')}m</span>
-              <span className="text-white/30">:</span>
-              <span className="text-emerald-400">{String(timeLeft.seconds).padStart(2, '0')}s</span>
-            </div>
-          </div>
-        </div>
-
         {/* Main Navbar */}
         <header className="w-full">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-4">
@@ -205,12 +156,12 @@ export function LandingPage() {
 
             {/* Action Buttons */}
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <a 
-                href="https://smoking-pods-admin.vercel.app/login" 
+              <Link 
+                to="/login" 
                 className="text-xs font-bold text-white/70 hover:text-white px-3 py-2 rounded-lg hover:bg-white/5 transition-colors hidden sm:inline-flex whitespace-nowrap"
               >
                 Entrar
-              </a>
+              </Link>
               <Link 
                 to="/checkout?plano=combo"
                 className="bg-white hover:bg-slate-100 text-black font-extrabold px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs transition-all shadow-[0_0_20px_rgba(255,255,255,0.3)] hover:shadow-[0_0_30px_rgba(255,255,255,0.5)] active:scale-95 flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer"
@@ -303,13 +254,13 @@ export function LandingPage() {
               </div>
 
               <div className="pt-2 border-t border-white/10 text-xs font-bold">
-                <a 
-                  href="https://smoking-pods-admin.vercel.app/login" 
+                <Link 
+                  to="/login" 
                   onClick={() => setMobileMenuOpen(false)}
                   className="w-full block py-2.5 text-center rounded-xl bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-colors"
                 >
                   Fazer Login no Meu Painel →
-                </a>
+                </Link>
               </div>
             </div>
           )}
@@ -352,7 +303,7 @@ export function LandingPage() {
               to="/checkout?plano=combo"
               className="w-full sm:w-auto bg-white hover:bg-slate-100 text-black font-extrabold px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl text-xs sm:text-base transition-all shadow-[0_0_35px_rgba(255,255,255,0.35)] hover:shadow-[0_0_45px_rgba(255,255,255,0.55)] flex items-center justify-center gap-2 active:scale-95 cursor-pointer text-center"
             >
-              <span>Garantir Preço de Lançamento</span>
+              <span>Começar com SMK Pro</span>
               <ArrowRight className="size-4 shrink-0" />
             </Link>
 
@@ -380,7 +331,7 @@ export function LandingPage() {
             <span>•</span>
             <span className="flex items-center gap-1 sm:gap-1.5">
               <Sparkles className="size-3.5 sm:size-4 text-white" />
-              Preço congelado
+              Liberação imediata
             </span>
           </div>
 
@@ -402,7 +353,7 @@ export function LandingPage() {
                 <div className="size-3 rounded-full bg-yellow-500/80" />
                 <div className="size-3 rounded-full bg-emerald-500/80" />
                 <span className="ml-2 text-[11px] text-white/40 hidden sm:inline-block">
-                  app.smksystem.com/financeiro
+                  app.smksystem.com.br/financeiro
                 </span>
               </div>
               <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
@@ -495,12 +446,12 @@ export function LandingPage() {
                 <Wallet className="size-5 sm:size-6 text-white" />
               </div>
               <span className="text-[10px] sm:text-xs font-mono text-white/40 block">DOR #04</span>
-              <h3 className="text-sm sm:text-lg font-bold text-white">Dar Desconto no Produto Errado e Prender Dinheiro</h3>
+              <h3 className="text-sm sm:text-lg font-bold text-white">Faturar Sem Saber o Lucro Real, Perder Fiado e Travar Estoque</h3>
               <p className="block sm:hidden text-xs text-white/70 leading-relaxed">
-                Queima margem nos campeões de venda que já sairiam com preço cheio, enquanto itens encalhados continuam travando seu caixa.
+                Sem DRE por produto nem controle de fiado, o dinheiro some entre descontos errados, vendas a receber esquecidas e peças encalhadas.
               </p>
               <p className="hidden sm:block text-xs sm:text-sm text-white/60 leading-relaxed">
-                Quando quer vender mais, você comete o erro clássico: dá desconto nos produtos que já venderiam com preço cheio e margem alta. Enquanto isso, aqueles itens que não saem ficam tomando espaço na prateleira, com o dinheiro da loja totalmente preso e sem ninguém saber quais são.
+                Você vende o mês inteiro, mas no final não sabe qual foi seu lucro real por produto, quanto tem a receber no fiado nem quais sabores estão parados prendendo seu capital de giro. O SMK System calcula seu lucro líquido real automático, controla cada fiado até a quitação e aponta exatamente o que precisa girar.
               </p>
             </div>
 
@@ -648,7 +599,7 @@ export function LandingPage() {
                   <div className="size-3 rounded-full bg-red-500/80" />
                   <div className="size-3 rounded-full bg-yellow-500/80" />
                   <div className="size-3 rounded-full bg-emerald-500/80" />
-                  <span className="ml-2 text-[11px] text-white/40 hidden sm:inline-block">smoking-pods-catalogo.vercel.app</span>
+                  <span className="ml-2 text-[11px] text-white/40 hidden sm:inline-block">catalogo.smksystem.com.br</span>
                 </div>
                 <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
                   <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -717,7 +668,7 @@ export function LandingPage() {
                 <div className="size-3 rounded-full bg-red-500/80" />
                 <div className="size-3 rounded-full bg-yellow-500/80" />
                 <div className="size-3 rounded-full bg-emerald-500/80" />
-                <span className="ml-2 text-[11px] text-white/40 hidden sm:inline-block">smoking-pods-admin.vercel.app/pedidos</span>
+                <span className="ml-2 text-[11px] text-white/40 hidden sm:inline-block">app.smksystem.com.br/pedidos</span>
               </div>
               <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
                 <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -818,7 +769,7 @@ export function LandingPage() {
                 <div className="size-3 rounded-full bg-red-500/80" />
                 <div className="size-3 rounded-full bg-yellow-500/80" />
                 <div className="size-3 rounded-full bg-emerald-500/80" />
-                <span className="ml-2 text-[11px] text-white/40 hidden sm:inline-block">smoking-pods-admin.vercel.app/clientes</span>
+                <span className="ml-2 text-[11px] text-white/40 hidden sm:inline-block">app.smksystem.com.br/clientes</span>
               </div>
               <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
                 <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -878,12 +829,41 @@ export function LandingPage() {
             </div>
           </div>
 
-          {/* Screenshot Container para Estoque Parado */}
-          <ScreenshotOrFallback
-            src="/prints/estoque-parado.png"
-            alt="Estoque Parado SMK System"
-            fallback={<div className="hidden" />}
-          />
+          {/* Prévia ilustrativa do Radar de Estoque Parado */}
+          <div className="max-w-4xl mx-auto bg-[#0b0b0b] border border-[#1f1f1f] rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="size-2 rounded-full bg-amber-400" />
+                <span className="font-bold text-white">Radar de Itens sem Giro (+15 dias)</span>
+              </div>
+              <span className="text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-white/50">
+                Prévia Ilustrativa
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="bg-[#121212] border border-white/10 rounded-xl p-3.5 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white">Modelo A • Sabor X</span>
+                  <span className="text-[10px] font-mono text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">22 dias</span>
+                </div>
+                <div className="text-[11px] text-white/50">4 un paradas • Custo preso: R$ 240,00</div>
+              </div>
+              <div className="bg-[#121212] border border-white/10 rounded-xl p-3.5 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white">Modelo B • Sabor Y</span>
+                  <span className="text-[10px] font-mono text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">19 dias</span>
+                </div>
+                <div className="text-[11px] text-white/50">3 un paradas • Custo preso: R$ 195,00</div>
+              </div>
+              <div className="bg-[#121212] border border-emerald-500/20 rounded-xl p-3.5 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-emerald-400">Ação Recomendada</span>
+                  <span className="text-[10px] font-mono text-emerald-400">1 clique</span>
+                </div>
+                <div className="text-[11px] text-white/60">Ative oferta pontual só nos encalhados sem queimar sua margem principal.</div>
+              </div>
+            </div>
+          </div>
 
         </div>
       </section>
@@ -945,53 +925,49 @@ export function LandingPage() {
 
             </div>
 
-            {/* Card Widget dos Sócios ou Print Real */}
-            <ScreenshotOrFallback
-              src="/prints/socios-equity.png"
-              alt="Divisão de Sócios SMK System"
-              fallback={
-                <div className="bg-[#0c0c0c] border border-[#242424] rounded-3xl p-6 space-y-5">
-                  <div className="flex justify-between items-center pb-3 border-b border-white/10 text-xs">
-                    <span className="font-bold text-white">Resumo Societário da Loja</span>
-                    <span className="text-emerald-400 font-mono font-bold">100% Auditado</span>
-                  </div>
+            {/* Card Ilustrativo dos Sócios */}
+            <div className="bg-[#0c0c0c] border border-[#242424] rounded-3xl p-6 space-y-5">
+              <div className="flex justify-between items-center pb-3 border-b border-white/10 text-xs">
+                <span className="font-bold text-white">Resumo Societário da Loja</span>
+                <span className="text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-white/50">
+                  Exemplo Ilustrativo
+                </span>
+              </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-[#141414] p-3 rounded-xl border border-white/5">
-                      <span className="text-[10px] text-white/40 block">Caixa Líquido</span>
-                      <span className="text-base font-extrabold text-emerald-400">R$ 18.545,00</span>
-                    </div>
-                    <div className="bg-[#141414] p-3 rounded-xl border border-white/5">
-                      <span className="text-[10px] text-white/40 block">Estoque em Produtos</span>
-                      <span className="text-base font-extrabold text-white">R$ 22.310,00</span>
-                    </div>
-                  </div>
-
-                  {/* Sócios Split */}
-                  <div className="space-y-2 pt-2 border-t border-white/10 text-xs">
-                    <div className="flex justify-between p-2.5 rounded-xl bg-white/5 items-center">
-                      <div>
-                        <span className="font-bold text-white block">Sócio 1 (50%)</span>
-                        <span className="text-[10px] text-white/50">Disponível para retirada</span>
-                      </div>
-                      <span className="font-mono font-bold text-emerald-400 text-sm">R$ 6.272,50</span>
-                    </div>
-
-                    <div className="flex justify-between p-2.5 rounded-xl bg-white/5 items-center">
-                      <div>
-                        <span className="font-bold text-white block">Sócio 2 (50%)</span>
-                        <span className="text-[10px] text-white/50">Disponível para retirada</span>
-                      </div>
-                      <span className="font-mono font-bold text-emerald-400 text-sm">R$ 6.272,50</span>
-                    </div>
-                  </div>
-
-                  <div className="text-[10px] text-center text-white/40">
-                    🔒 Caixa de Reposição de Fornecedor: R$ 6.000,00 blindado.
-                  </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-[#141414] p-3 rounded-xl border border-white/5">
+                  <span className="text-[10px] text-white/40 block">Caixa Líquido</span>
+                  <span className="text-base font-extrabold text-emerald-400">R$ 3.420,00</span>
                 </div>
-              }
-            />
+                <div className="bg-[#141414] p-3 rounded-xl border border-white/5">
+                  <span className="text-[10px] text-white/40 block">Estoque a Custo</span>
+                  <span className="text-base font-extrabold text-white">R$ 4.850,00</span>
+                </div>
+              </div>
+
+              {/* Sócios Split */}
+              <div className="space-y-2 pt-2 border-t border-white/10 text-xs">
+                <div className="flex justify-between p-2.5 rounded-xl bg-white/5 items-center">
+                  <div>
+                    <span className="font-bold text-white block">Sócio 1 (50%)</span>
+                    <span className="text-[10px] text-white/50">Lucro livre para retirada</span>
+                  </div>
+                  <span className="font-mono font-bold text-emerald-400 text-sm">R$ 750,00</span>
+                </div>
+
+                <div className="flex justify-between p-2.5 rounded-xl bg-white/5 items-center">
+                  <div>
+                    <span className="font-bold text-white block">Sócio 2 (50%)</span>
+                    <span className="text-[10px] text-white/50">Lucro livre para retirada</span>
+                  </div>
+                  <span className="font-mono font-bold text-emerald-400 text-sm">R$ 750,00</span>
+                </div>
+              </div>
+
+              <div className="text-[10px] text-center text-white/40">
+                🔒 Caixa de Reposição de Fornecedor: R$ 1.920,00 reservado para o próximo lote.
+              </div>
+            </div>
 
           </div>
 
@@ -999,52 +975,52 @@ export function LandingPage() {
       </section>
 
       {/* ==================================================================== */}
-      {/* 10. CASE REAL SMOKING PODS (PROVA SOCIAL NA PRÁTICA)                 */}
+      {/* 10. VALIDADO EM OPERAÇÃO REAL DE DELIVERY                            */}
       {/* ==================================================================== */}
       <section id="case" className="py-12 sm:py-24 px-4 sm:px-6 border-t border-[#161616] bg-[#070707] relative">
         <div className="max-w-5xl mx-auto space-y-6 sm:space-y-10 text-center">
           
           <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-white/5 border border-white/10 text-white/80 text-[11px] sm:text-xs font-semibold">
             <CheckCircle2 className="size-3.5 sm:size-4 text-emerald-400" />
-            <span>Testado no Campo de Batalha Real</span>
+            <span>Validado em Operação Real de Alto Giro</span>
           </div>
 
           {/* HEADLINE ÚNICA DO CASE REAL */}
           <h2 className="text-2xl sm:text-5xl font-extrabold text-white tracking-tight max-w-3xl mx-auto leading-tight">
             Criado por quem vive o balcão:{' '}
             <span className="text-white underline decoration-white/30 decoration-2 underline-offset-8">
-              O sistema testado na operação da Smoking Pods com +10.000 pedidos.
+              Feito na prática para operações reais de delivery de alto giro.
             </span>
           </h2>
 
           <p className="text-xs sm:text-sm text-white/70 max-w-2xl mx-auto leading-relaxed">
-            O SMK System nasceu e foi lapidado dentro da nossa própria operação diária de entregas, estoque e clientes exigentes.
+            O SMK System não nasceu em planilha teórica — cada tela foi construída e testada todos os dias na rotina real de estoque, despacho por motoboy, controle de fiado e fechamento de caixa.
           </p>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4 pt-2 sm:pt-6">
             <div className="bg-[#0d0d0d] border border-[#1f1f1f] p-3.5 sm:p-5 rounded-xl sm:rounded-2xl">
-              <div className="text-xl sm:text-4xl font-extrabold text-white">+10.000</div>
-              <div className="text-[10px] sm:text-[11px] text-white/50 mt-1">Pedidos entregues</div>
-            </div>
-            <div className="bg-[#0d0d0d] border border-[#1f1f1f] p-3.5 sm:p-5 rounded-xl sm:rounded-2xl">
-              <div className="text-xl sm:text-4xl font-extrabold text-white">0 min</div>
+              <div className="text-xl sm:text-3xl font-extrabold text-white">0 min</div>
               <div className="text-[10px] sm:text-[11px] text-white/50 mt-1">Digitando lista no WhatsApp</div>
             </div>
             <div className="bg-[#0d0d0d] border border-[#1f1f1f] p-3.5 sm:p-5 rounded-xl sm:rounded-2xl">
-              <div className="text-xl sm:text-4xl font-extrabold text-emerald-400">25.3%</div>
-              <div className="text-[10px] sm:text-[11px] text-white/50 mt-1">Margem líquida real</div>
+              <div className="text-xl sm:text-3xl font-extrabold text-emerald-400">Tempo Real</div>
+              <div className="text-[10px] sm:text-[11px] text-white/50 mt-1">Baixa automática de estoque</div>
             </div>
             <div className="bg-[#0d0d0d] border border-[#1f1f1f] p-3.5 sm:p-5 rounded-xl sm:rounded-2xl">
-              <div className="text-xl sm:text-4xl font-extrabold text-white">100%</div>
-              <div className="text-[10px] sm:text-[11px] text-white/50 mt-1">Alinhamento de sócios</div>
+              <div className="text-xl sm:text-3xl font-extrabold text-white">DRE + Fiado</div>
+              <div className="text-[10px] sm:text-[11px] text-white/50 mt-1">Lucro líquido real por produto</div>
+            </div>
+            <div className="bg-[#0d0d0d] border border-[#1f1f1f] p-3.5 sm:p-5 rounded-xl sm:rounded-2xl">
+              <div className="text-xl sm:text-3xl font-extrabold text-white">100%</div>
+              <div className="text-[10px] sm:text-[11px] text-white/50 mt-1">Transparência entre sócios</div>
             </div>
           </div>
 
-          {/* Print Real do Financeiro / Prova de Faturamento */}
+          {/* Print Real do Financeiro */}
           <div className="pt-2 sm:pt-4">
             <ScreenshotOrFallback
               src="/prints/financeiro-dre.png"
-              alt="Painel Financeiro Real da Smoking Pods"
+              alt="Painel Financeiro Real do SMK System"
               className="w-full max-w-4xl mx-auto rounded-xl sm:rounded-2xl border border-white/20 shadow-[0_0_50px_rgba(255,255,255,0.1)]"
               fallback={<div className="hidden" />}
             />
@@ -1054,7 +1030,7 @@ export function LandingPage() {
       </section>
 
       {/* ==================================================================== */}
-      {/* 11. TABELA DE PREÇOS (OFERTA DE LANÇAMENTO VITALÍCIA)               */}
+      {/* 11. TABELA DE PREÇOS OFICIAL                                         */}
       {/* ==================================================================== */}
       <section id="planos" className="py-12 sm:py-24 px-4 sm:px-6 border-t border-[#161616] relative bg-[#050505]">
         <div className="max-w-5xl mx-auto space-y-8 sm:space-y-12">
@@ -1062,7 +1038,7 @@ export function LandingPage() {
           <div className="text-center space-y-2 sm:space-y-3 max-w-2xl mx-auto">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-white text-[11px] sm:text-xs font-bold font-mono">
               <Sparkles className="size-3.5 text-white" />
-              <span>Condição Especial de Lançamento</span>
+              <span>Planos Transparentes • Sem Fidelidade</span>
             </div>
 
             {/* HEADLINE ÚNICA DOS PLANOS */}
@@ -1071,7 +1047,7 @@ export function LandingPage() {
             </h2>
 
             <p className="text-xs sm:text-sm text-white/60">
-              Assine no lançamento e garanta esse valor de forma <strong className="text-white">VITALÍCIA</strong> sem reajustes.
+              Cancele quando quiser, sem multas e com <strong className="text-white">garantia incondicional de 7 dias</strong>.
             </p>
           </div>
 
@@ -1085,17 +1061,16 @@ export function LandingPage() {
                     <h3 className="text-lg sm:text-xl font-bold text-white">SMK Gestão</h3>
                     <Store className="size-5 text-white/40" />
                   </div>
-                  <p className="text-xs text-white/50 mt-1">Organização de pedidos, motoboys e divisão de sócios.</p>
+                  <p className="text-xs text-white/50 mt-1">Organização completa da operação interna (sem Catálogo na Bio).</p>
                 </div>
 
                 <div className="space-y-1">
-                  <div className="text-xs text-white/40 line-through">De R$ 149,90/mês</div>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">R$ 97</span>
+                    <span className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">R$ 119</span>
                     <span className="text-white/50 text-sm font-semibold">,00 / mês</span>
                   </div>
                   <p className="text-[11px] text-emerald-400 font-semibold font-mono">
-                    Valor congelado vitalício no lançamento
+                    No cartão recorrente · ou R$ 127,00/mês no Pix
                   </p>
                 </div>
 
@@ -1110,19 +1085,23 @@ export function LandingPage() {
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Alerta de Recompra no WhatsApp</span>
+                    <span>Financeiro, DRE e Lucro Real por produto</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Radar de Estoque Parado para queimas</span>
+                    <span>Controle de Fiado e baixa de recebimentos</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Divisão automática de lucros e sócios</span>
+                    <span>Divisão automática de sócios e reposição</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Suporte via WhatsApp</span>
+                    <span>Radar de Estoque Parado e Alerta de Recompra (CRM)</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <Check className="size-4 text-emerald-400 shrink-0" />
+                    <span>Suporte técnico via WhatsApp</span>
                   </div>
                 </div>
               </div>
@@ -1132,68 +1111,63 @@ export function LandingPage() {
                   to="/checkout?plano=gestao"
                   className="w-full bg-[#161616] hover:bg-[#202020] border border-[#2a2a2a] text-white font-bold py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 text-xs sm:text-sm active:scale-95 cursor-pointer"
                 >
-                  <span>Assinar Plano Gestão</span>
+                  <span>Assinar SMK Gestão</span>
                   <ArrowRight className="size-4" />
                 </Link>
               </div>
             </div>
 
-            {/* PLANO 2: SMK PRO COMBO (MAIS VENDIDO) */}
+            {/* PLANO 2: SMK PRO (CARRO-CHEFE / RECOMENDADO) */}
             <div className="bg-[#0d0d0d] border-2 border-white/60 rounded-2xl sm:rounded-3xl p-5 sm:p-8 flex flex-col justify-between relative shadow-[0_0_40px_rgba(255,255,255,0.15)] transition-all duration-300 group">
               
-              <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-white text-black text-xs font-black uppercase tracking-wider shadow-lg flex items-center gap-1.5">
+              <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-white text-black text-xs font-black uppercase tracking-wider shadow-lg flex items-center gap-1.5 whitespace-nowrap">
                 <Star className="size-3 fill-black" />
-                <span>Mais Vendido • Recomendado</span>
+                <span>Carro-Chefe • Recomendado</span>
               </div>
 
               <div className="space-y-6">
                 <div>
                   <div className="flex items-center justify-between">
-                    <h3 className="text-xl font-bold text-white">SMK Pro Combo</h3>
+                    <h3 className="text-xl font-bold text-white">SMK Pro</h3>
                     <Sparkles className="size-5 text-white" />
                   </div>
-                  <p className="text-xs text-white/50 mt-1">Sistema Completo + Catálogo Oficial na Bio do Instagram.</p>
+                  <p className="text-xs text-white/50 mt-1">Sistema Completo + Catálogo Digital Oficial na Bio.</p>
                 </div>
 
                 <div className="space-y-1">
-                  <div className="text-xs text-white/40 line-through">De R$ 167,90/mês</div>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">R$ 127</span>
-                    <span className="text-white/50 text-sm font-semibold">,90 / mês</span>
+                    <span className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">R$ 167</span>
+                    <span className="text-white/50 text-sm font-semibold">,00 / mês</span>
                   </div>
                   <p className="text-[11px] text-emerald-400 font-semibold font-mono">
-                    Economize R$ 40/mês para sempre
+                    No cartão recorrente · ou R$ 177,00/mês no Pix
                   </p>
                 </div>
 
                 <div className="space-y-2.5 sm:space-y-3 pt-4 border-t border-white/10 text-xs sm:text-sm text-white/90">
                   <div className="flex items-center gap-2.5 font-semibold text-white">
                     <CheckCircle2 className="size-4 text-emerald-400 shrink-0" />
-                    <span>TUDO incluso no Plano Gestão</span>
+                    <span>Tudo incluso no SMK Gestão</span>
                   </div>
                   <div className="flex items-center gap-2.5 font-semibold text-white">
                     <CheckCircle2 className="size-4 text-emerald-400 shrink-0" />
-                    <span>Catálogo Digital Próprio para a Bio</span>
+                    <span>Catálogo Digital Oficial na Bio sincronizado em tempo real</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Estoque sincronizado em tempo real</span>
+                    <span>Carrinho pronto direto no WhatsApp</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Fotos oficiais dos modelos em alta resolução</span>
+                    <span>Fotos dos modelos e sabores sempre atualizados</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Carrinho de compras pronto no WhatsApp</span>
+                    <span>Controle de Fiado, DRE e Lucro Real por produto</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Nunca mais digite listas no WhatsApp</span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Suporte prioritário VIP no WhatsApp</span>
+                    <span>Suporte Prioritário VIP no WhatsApp</span>
                   </div>
                 </div>
               </div>
@@ -1203,7 +1177,7 @@ export function LandingPage() {
                   to="/checkout?plano=combo"
                   className="w-full bg-white hover:bg-slate-100 text-black font-extrabold py-3.5 sm:py-4 rounded-xl transition-all shadow-[0_0_30px_rgba(255,255,255,0.3)] hover:shadow-[0_0_40px_rgba(255,255,255,0.5)] flex items-center justify-center gap-2 text-xs sm:text-sm active:scale-95 cursor-pointer"
                 >
-                  <span>Garantir Combo com Catálogo →</span>
+                  <span>Assinar SMK Pro com Catálogo →</span>
                 </Link>
               </div>
             </div>
@@ -1224,7 +1198,7 @@ export function LandingPage() {
           </div>
 
           <div className="text-center text-[10px] sm:text-xs text-white/40 pt-2 sm:pt-4">
-            Após os 30 dias de lançamento, os valores sobem para R$ 147,00 e R$ 167,90. Quem entrar agora tem o valor travado de forma vitalícia.
+            Sem fidelidade, sem taxa de setup e com 7 dias de garantia incondicional em qualquer plano.
           </div>
 
         </div>
@@ -1258,7 +1232,11 @@ export function LandingPage() {
               },
               {
                 q: "Como funciona o Alerta de Recompra?",
-                a: "O sistema acompanha a data da última compra de cada cliente e aplica um ciclo de recompra de 14 dias. Quando o cliente entra na janela de recompra, um alerta surge na sua tela para você enviar uma mensagem no WhatsApp antes que ele compre de outra loja."
+                a: "O sistema acompanha a data da última compra de cada cliente e aplica um ciclo padrão de 21 dias (configurável). Quando o cliente entra na janela de reposição, o alerta aparece no CRM para você entrar em contato no WhatsApp antes que ele compre em outra loja."
+              },
+              {
+                q: "O sistema controla vendas no fiado e lucro real por produto?",
+                a: "Sim! Você registra vendas no fiado com data de pagamento e acompanha tudo em aberto até a quitação — sem misturar com o caixa recebido. Além disso, o DRE calcula automaticamente seu lucro líquido real descontando o custo de cada produto."
               },
               {
                 q: "Posso cadastrar mais de um sócio?",
@@ -1301,14 +1279,14 @@ export function LandingPage() {
             Sua loja já cresceu. Agora sua operação precisa acompanhar.
           </h2>
           <p className="text-xs sm:text-sm text-white/60">
-            Pare de perder vendas por desorganização. Garanta agora seu acesso com preço congelado de lançamento para sempre.
+            Pare de perder vendas por desorganização. Assine agora sem fidelidade e com garantia incondicional de 7 dias.
           </p>
           <div className="pt-2">
             <Link
               to="/checkout?plano=combo"
               className="inline-flex items-center gap-2 bg-white hover:bg-slate-100 text-black font-extrabold px-8 py-4 rounded-xl text-sm transition-all shadow-[0_0_30px_rgba(255,255,255,0.3)] hover:shadow-[0_0_40px_rgba(255,255,255,0.5)] active:scale-95 cursor-pointer"
             >
-              <span>Começar Agora com Preço Vitalício</span>
+              <span>Começar Agora no SMK System</span>
               <ArrowRight className="size-4" />
             </Link>
           </div>

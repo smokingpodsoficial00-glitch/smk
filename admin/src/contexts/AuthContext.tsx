@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { resetStoreConfigCache } from '../lib/useStoreConfig';
+import { normalizePlanId, type SmkPlanId } from '../lib/plans';
 
 export type UserRole = 'admin' | 'gerente' | 'atendente' | 'financeiro' | 'estoquista';
 
@@ -29,6 +30,14 @@ export interface Company {
   is_active?: boolean;
   auth_password?: string;
   manager_name?: string;
+  payment_gateway?: {
+    plan?: SmkPlanId | string;
+    billing_cycle?: string;
+    is_founder?: boolean;
+    manager_name?: string;
+    auth_fallback_pass?: string;
+    [key: string]: any;
+  };
 }
 
 export interface CompanyUser {
@@ -49,6 +58,7 @@ interface RegisterData {
   phone: string;
   email: string;
   password: string;
+  plan?: SmkPlanId | string;
 }
 
 interface AuthContextType {
@@ -797,17 +807,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // 2. Insere a nova empresa na tabela `companies` do Supabase DB Oficial
+      const resolvedPlan: SmkPlanId = normalizePlanId(data.plan);
       const { data: newComp } = await supabase
         .from('companies')
         .insert({
           name: data.companyName,
           email: cleanEmail,
           phone: data.phone,
+          template_type: resolvedPlan,
           onboarding_done: false,
           is_active: true,
           payment_gateway: {
             manager_name: data.managerName,
             auth_fallback_pass: data.password,
+            plan: resolvedPlan,
+            billing_cycle: 'mensal',
+            is_founder: resolvedPlan === 'fundador',
           },
         })
         .select()

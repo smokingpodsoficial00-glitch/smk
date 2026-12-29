@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { getPlanCheckoutAction, resolveCompanyPlan } from '../../lib/plans';
 import { usePermissions } from '../../hooks/usePermissions';
 import { Loader2, ShieldAlert, MessageCircle, CreditCard, ExternalLink } from 'lucide-react';
 
@@ -67,6 +68,11 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   // Se a empresa foi suspensa/bloqueada pelo Master Admin
   if (company && company.is_active === false) {
+    const renewalAction = getPlanCheckoutAction(resolveCompanyPlan(company), {
+      storeName: company.name,
+      email: company.email,
+      phone: company.phone,
+    });
     return (
       <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center p-6 text-white text-center font-sans">
         <div className="max-w-md w-full bg-[#0e0e0e] border border-amber-500/30 rounded-3xl p-8 shadow-2xl flex flex-col items-center gap-5">
@@ -81,13 +87,13 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
           </div>
           <div className="w-full pt-2 flex flex-col gap-2.5">
             <a
-              href="https://www.asaas.com/c/57rnm1clcavvd8nc"
+              href={renewalAction.url}
               target="_blank"
               rel="noreferrer"
               className="w-full py-3.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-black text-xs font-black transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(255,255,255,0.2)] active:scale-95 cursor-pointer text-center"
             >
               <CreditCard className="size-4 text-black shrink-0" />
-              <span>Renovar Assinatura no Cartão (Asaas)</span>
+              <span>{renewalAction.isAsaas ? 'Renovar Assinatura no Cartão (Asaas)' : 'Solicitar Link de Renovação no Cartão'}</span>
               <ExternalLink className="size-3 text-black/60 shrink-0" />
             </a>
 

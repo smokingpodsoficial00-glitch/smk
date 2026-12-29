@@ -9,6 +9,8 @@ import {
 import { useStoreConfig } from "@/lib/useStoreConfig";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
+import { usePermissions } from "@/hooks/usePermissions";
+import { getUpgradeToProWhatsAppUrl, SMK_PLANS, formatPlanBRL } from "@/lib/plans";
 import { useTheme } from "@/contexts/ThemeContext";
 import { validateAndNormalizeBrazilianPhone, formatBrazilianPhone } from "@/lib/phoneUtils";
 import { MobilePushSetupModal } from "./MobilePushSetupModal";
@@ -136,6 +138,7 @@ export default function SettingsPage() {
   const { theme, toggleTheme, setTheme } = useTheme();
   const { config, loading, saving, saveStatus, updateConfig, updateStoreWhatsApp } = useStoreConfig();
   const { company, refreshCompany } = (useAuth() as any) || {};
+  const { hasCatalogAccess } = usePermissions();
 
   // Aba ativa nas configurações
   const [activeTab, setActiveTab] = useState<"store" | "system" | "tutorials">("store");
@@ -562,7 +565,12 @@ export default function SettingsPage() {
                     <p className="text-xs text-white/50">Endereço público da tabela de valores e estoque para divulgar aos seus clientes</p>
                   </div>
                 </div>
-                {linkUnlocked ? (
+                {!hasCatalogAccess ? (
+                  <span className="text-[10px] bg-amber-500/15 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full font-semibold flex items-center gap-1.5">
+                    <Lock className="size-3" />
+                    Exclusivo SMK Pro
+                  </span>
+                ) : linkUnlocked ? (
                   <span className="text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full font-semibold flex items-center gap-1.5">
                     <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     Tabela Online Ativa
@@ -575,7 +583,38 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              {!linkUnlocked ? (
+              {!hasCatalogAccess ? (
+                <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/[0.06] via-[#121214] to-[#0d0d0f] p-6 sm:p-8 text-center space-y-4">
+                  <div className="size-14 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-300 shadow-[0_0_25px_rgba(245,158,11,0.12)]">
+                    <Lock className="size-6" />
+                  </div>
+                  <div className="max-w-lg mx-auto space-y-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
+                      <Sparkles className="size-3" />
+                      Plano Atual: SMK Gestão
+                    </span>
+                    <h3 className="text-base sm:text-lg font-extrabold text-white">
+                      Libere o Catálogo Digital na Bio com o Plano SMK Pro
+                    </h3>
+                    <p className="text-xs text-white/60 leading-relaxed">
+                      O plano <strong>SMK Gestão</strong> inclui toda a operação interna (Kanban, Estoque, Financeiro, Fiado, Sócios e CRM). Para gerar seu link público sincronizado em tempo real com carrinho pronto no WhatsApp, faça upgrade para o <strong>SMK Pro</strong> (R$ {formatPlanBRL(SMK_PLANS.combo.priceCartao)}/mês no cartão ou R$ {formatPlanBRL(SMK_PLANS.combo.pricePix)}/mês no Pix).
+                    </p>
+                  </div>
+
+                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+                    <a
+                      href={getUpgradeToProWhatsAppUrl(storeName || company?.name)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl font-extrabold text-xs bg-white hover:bg-white/90 text-black shadow-[0_0_25px_rgba(255,255,255,0.25)] transition-all active:scale-95 cursor-pointer"
+                    >
+                      <Sparkles className="size-4" />
+                      <span>Fazer Upgrade para o SMK Pro no WhatsApp</span>
+                      <ExternalLink className="size-3.5" />
+                    </a>
+                  </div>
+                </div>
+              ) : !linkUnlocked ? (
                 <div className="rounded-2xl border border-dashed border-white/20 bg-[#121214] p-6 sm:p-8 text-center space-y-4">
                   <div className="size-14 mx-auto rounded-2xl bg-white/5 border border-white/15 flex items-center justify-center text-white shadow-[0_0_20px_rgba(255,255,255,0.08)]">
                     <Sparkles className="size-6 text-white animate-pulse" />
@@ -649,21 +688,11 @@ export default function SettingsPage() {
                     </div>
 
                     {!isOfficial && (
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-white/40 pt-0.5">
+                      <div className="flex items-center gap-2 text-[11px] text-white/40 pt-0.5">
                         <span className="flex items-center gap-1.5">
                           <span className="size-1.5 rounded-full bg-emerald-400" />
-                          <span>Link Neutro: identificador <strong>(?loja={currentSlug})</strong> sem menção a outras marcas.</span>
+                          <span>Link Neutro: identificador <strong>(?loja={currentSlug})</strong> exclusivo da sua loja, sem menção a outras marcas.</span>
                         </span>
-                        <a
-                          href={`https://smoking-pods-catalogo.vercel.app/?loja=${currentSlug}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-white/70 hover:text-white underline underline-offset-2 flex items-center gap-1 shrink-0 font-medium"
-                          title="Link já ativo na Vercel para testes imediatos"
-                        >
-                          <span>Testar no link direto da Vercel</span>
-                          <ExternalLink className="size-3" />
-                        </a>
                       </div>
                     )}
                   </div>

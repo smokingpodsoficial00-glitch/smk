@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import { supabase } from '../lib/supabase';
 import { 
   Building2, 
@@ -18,6 +19,7 @@ import {
 
 export function OnboardingPage() {
   const { company, completeOnboarding } = useAuth();
+  const { hasCatalogAccess } = usePermissions();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(false);
@@ -100,8 +102,8 @@ export function OnboardingPage() {
       console.warn('Aviso ao sincronizar ativação com Supabase:', err);
     } finally {
       setLoading(false);
-      // Redireciona direto para as Configurações para liberar/gerar o catálogo imediatamente
-      navigate('/configuracoes', { replace: true });
+      // Contas com Catálogo vão para Configurações para liberar o link; plano Gestão vai direto ao painel operacional
+      navigate(hasCatalogAccess ? '/configuracoes' : '/pedidos', { replace: true });
     }
   };
 
@@ -174,8 +176,12 @@ export function OnboardingPage() {
           <div className="grid grid-cols-3 gap-3">
             <div className="bg-[#121212] border border-[#1f1f1f] rounded-xl p-3 text-center">
               <Globe className="size-4 text-white mx-auto mb-1.5 opacity-80" />
-              <div className="text-[11px] font-bold text-white">Catálogo Próprio</div>
-              <div className="text-[10px] text-white/40">Tabela de Valores</div>
+              <div className="text-[11px] font-bold text-white">
+                {hasCatalogAccess ? 'Catálogo Próprio' : 'Estoque & Fiado'}
+              </div>
+              <div className="text-[10px] text-white/40">
+                {hasCatalogAccess ? 'Tabela na Bio' : 'Baixa Automática'}
+              </div>
             </div>
 
             <div className="bg-[#121212] border border-[#1f1f1f] rounded-xl p-3 text-center">
