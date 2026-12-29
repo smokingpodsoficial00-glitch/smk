@@ -334,40 +334,47 @@ export default function SettingsPage() {
     setTimeout(() => setCopied(false), 2500);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (): Promise<boolean> => {
     const finalStoreName = storeName.trim() || "Minha Loja";
     const waVal = validateAndNormalizeBrazilianPhone(whatsappNumber);
     const normalizedWhatsApp = waVal.valid ? waVal.normalized : (whatsappNumber ? whatsappNumber.replace(/\D/g, "") : "");
+    const normalizedSlug = isOfficial ? "smoking-pods" : generateSlug(finalStoreName);
 
-    await updateConfig({
+    const ok = await updateConfig({
       store_name: finalStoreName,
-      store_slug: generateSlug(finalStoreName),
+      store_slug: normalizedSlug,
       whatsapp_number: normalizedWhatsApp,
     });
 
     // Sincroniza tabela companies e recarrega AuthContext para atualizar o nome no topo esquerdo imediatamente
     const targetCompanyId = company?.id || (typeof window !== "undefined" ? localStorage.getItem("smk_auth_company_id") : null) || "";
-    if (!targetCompanyId) return;
+    if (!targetCompanyId) return ok;
     try {
-      await supabase.from('companies').update({
+      const { error: compErr } = await supabase.from('companies').update({
         name: finalStoreName,
         phone: normalizedWhatsApp
       }).eq('id', targetCompanyId);
+      if (compErr) {
+        console.error("[SettingsPage] Erro ao atualizar companies:", compErr);
+      }
 
       if (refreshCompany) {
         await refreshCompany();
       }
     } catch (e) {
-      console.warn("Erro ao atualizar empresa:", e);
+      console.error("[SettingsPage] Exceção ao atualizar empresa:", e);
     }
+    return ok;
   };
 
   const handleGenerateLink = async () => {
     if (!storeName.trim() || storeName.trim().toLowerCase() === "minha loja") {
       return;
     }
-    await handleSave();
-    setLinkUnlocked(true);
+    const ok = await handleSave();
+    if (ok) {
+      setLinkUnlocked(true);
+    }
   };
 
   const handleStartTour = () => {

@@ -208,21 +208,23 @@ export async function fetchConfig(): Promise<StoreConfig> {
     console.warn("Fallback smoking_products não acessível no frontend:", e);
   }
 
-  // 3. Tentar ler da tabela `companies` para a empresa correta
+  // 3. Tentar ler da tabela `companies` (ou `public_companies`) para preservar nome com acento, WhatsApp e flags
   let companyHideProducts: boolean | undefined = undefined;
   let companyHideVariants: boolean | undefined = undefined;
+  let companyNameFromDb: string | undefined = undefined;
+  let companyPhoneFromDb: string | undefined = undefined;
+  let companyLogoFromDb: string | null | undefined = undefined;
   try {
     const { data: compData } = await supabase
       .from("companies")
-      .select("name, logo_url, payment_gateway")
+      .select("name, phone, logo_url, payment_gateway")
       .eq("id", companyId)
       .maybeSingle();
 
     if (compData) {
-      if (compData.name) {
-        if (mainConfig) mainConfig.store_name = compData.name;
-        if (fallbackConfig) fallbackConfig.store_name = compData.name;
-      }
+      if (compData.name) companyNameFromDb = compData.name;
+      if (compData.phone) companyPhoneFromDb = compData.phone;
+      if (compData.logo_url) companyLogoFromDb = compData.logo_url;
       if (compData.payment_gateway && typeof compData.payment_gateway === "object") {
         const gw = compData.payment_gateway;
         const legacyAutoHide = Boolean(gw.auto_hide_out_of_stock);
@@ -233,6 +235,19 @@ export async function fetchConfig(): Promise<StoreConfig> {
           ? Boolean(gw.hide_out_of_stock_variants)
           : legacyAutoHide;
       }
+    } else {
+      const { data: pubComp } = await supabase
+        .from("public_companies")
+        .select("name, logo_url")
+        .eq("id", companyId)
+        .maybeSingle();
+      if (pubComp?.name) companyNameFromDb = pubComp.name;
+      if (pubComp?.logo_url) companyLogoFromDb = pubComp.logo_url;
+    }
+
+    if (companyNameFromDb) {
+      if (mainConfig) mainConfig.store_name = companyNameFromDb;
+      if (fallbackConfig) fallbackConfig.store_name = companyNameFromDb;
     }
   } catch (e) {}
 
@@ -246,12 +261,20 @@ export async function fetchConfig(): Promise<StoreConfig> {
     local = {
       ...DEFAULT_CONFIG,
       company_id: companyId,
-      store_name: formattedSlugTitle,
+      store_name: companyNameFromDb || formattedSlugTitle,
       store_slug: requestedSlug,
+      whatsapp_number: companyPhoneFromDb || "",
+      logo_url: companyLogoFromDb || null,
     };
   }
 
   let finalConfig: StoreConfig = { ...(mainConfig || fallbackConfig || local), company_id: companyId };
+  if (companyNameFromDb && companyId !== OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+    finalConfig.store_name = companyNameFromDb;
+  }
+  if (!finalConfig.whatsapp_number && companyPhoneFromDb) {
+    finalConfig.whatsapp_number = companyPhoneFromDb;
+  }
   if (companyId === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
     finalConfig.store_name = finalConfig.store_name || "Smoking Pods";
     finalConfig.store_slug = "smoking-pods";

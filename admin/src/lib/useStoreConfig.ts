@@ -4,6 +4,116 @@ import { useAuth } from "@/contexts/AuthContext";
 
 export const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 
+export function slugifyStoreName(value?: string | null): string {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)+/g, "");
+}
+
+/**
+ * Grava/atualiza com segurança a linha do tenant em `public.store_config`,
+ * enviando ESTRITAMENTE colunas reais da tabela (evita 400 por colunas inexistentes
+ * e 42P10 caso falte constraint UNIQUE em company_id).
+ */
+export async function upsertStoreConfigRow(
+  companyId: string,
+  fields: Partial<StoreConfig>
+): Promise<{ ok: boolean; error?: string }> {
+  const cid = String(companyId || "").trim();
+  if (!cid) {
+    return { ok: false, error: "company_id ausente para salvar store_config." };
+  }
+
+  try {
+    const supabase = await getSupabase();
+    const isOfficial = cid === OFFICIAL_SMOKING_PODS_COMPANY_ID;
+
+    const computedSlug = isOfficial
+      ? "smoking-pods"
+      : slugifyStoreName(fields.store_slug || fields.store_name || "");
+
+    const payload: Record<string, any> = {
+      company_id: cid,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (fields.store_name !== undefined && fields.store_name.trim() !== "") {
+      payload.store_name = isOfficial ? "Smoking Pods" : fields.store_name.trim();
+    }
+    if (computedSlug) {
+      payload.store_slug = computedSlug;
+    }
+    if (fields.logo_url !== undefined) payload.logo_url = fields.logo_url;
+    if (fields.whatsapp_number !== undefined) payload.whatsapp_number = fields.whatsapp_number;
+    if (fields.pix_key !== undefined) payload.pix_key = fields.pix_key;
+    if (fields.address !== undefined) payload.address = fields.address;
+    if (fields.instagram_url !== undefined) payload.instagram_url = fields.instagram_url;
+    if (fields.description !== undefined) payload.description = fields.description;
+    if (fields.base_fare !== undefined) payload.base_fare = fields.base_fare;
+    if (fields.included_km !== undefined) payload.included_km = fields.included_km;
+    if (fields.extra_km_fee !== undefined) payload.extra_km_fee = fields.extra_km_fee;
+    if (fields.origin_cep !== undefined) payload.origin_cep = fields.origin_cep;
+
+    const { data: existingRows, error: selectErr } = await supabase
+      .from("store_config")
+      .select("id")
+      .eq("company_id", cid)
+      .order("updated_at", { ascending: false })
+      .limit(1);
+
+    if (selectErr) {
+      console.error("[useStoreConfig] Erro ao consultar store_config:", selectErr);
+      return { ok: false, error: selectErr.message };
+    }
+
+    if (existingRows && existingRows.length > 0) {
+      const { error: updateErr } = await supabase
+        .from("store_config")
+        .update(payload)
+        .eq("id", existingRows[0].id);
+
+      if (updateErr) {
+        console.error("[useStoreConfig] Erro ao atualizar store_config:", updateErr);
+        return { ok: false, error: updateErr.message };
+      }
+      return { ok: true };
+    }
+
+    const insertPayload: Record<string, any> = {
+      store_name: isOfficial ? "Smoking Pods" : (payload.store_name || "Minha Loja"),
+      store_slug: computedSlug || (isOfficial ? "smoking-pods" : `loja-${cid.slice(0, 8)}`),
+      ...payload,
+    };
+
+    const { error: insertErr } = await supabase
+      .from("store_config")
+      .insert(insertPayload);
+
+    if (insertErr) {
+      // Corrida simultânea de criação com constraint UNIQUE (23505): tenta update por company_id
+      if (insertErr.code === "23505") {
+        const { error: retryErr } = await supabase
+          .from("store_config")
+          .update(payload)
+          .eq("company_id", cid);
+        if (!retryErr) return { ok: true };
+        console.error("[useStoreConfig] Erro no retry update store_config:", retryErr);
+        return { ok: false, error: retryErr.message };
+      }
+      console.error("[useStoreConfig] Erro ao inserir store_config:", insertErr);
+      return { ok: false, error: insertErr.message };
+    }
+
+    return { ok: true };
+  } catch (err: any) {
+    console.error("[useStoreConfig] Exceção ao persistir store_config:", err);
+    return { ok: false, error: err?.message || "Erro desconhecido ao salvar store_config" };
+  }
+}
+
 // Supabase é carregado sob demanda para habilitar code-splitting
 let _sb: any = null;
 async function getSupabase() {
@@ -300,29 +410,35 @@ export function useStoreConfig(companyIdOverride?: string) {
       setConfig(newConfig);
       notifyListeners(activeCompanyId);
 
-      // 2. Salva na tabela dedicada `store_config` e na tabela `companies` no Supabase
+      // 2. Salva na tabela dedicada `store_config` (somente colunas reais) e na tabela `companies` no Supabase
+      let savedInDb = false;
       try {
         const supabase = await getSupabase();
-        const {
-          id: _ignoreId,
-          auto_hide_out_of_stock: _i1,
-          hide_out_of_stock_products: _i2,
-          hide_out_of_stock_variants: _i3,
-          ...configForStoreConfig
-        } = newConfig;
+        const storeSaveRes = await upsertStoreConfigRow(activeCompanyId, {
+          store_name: newConfig.store_name,
+          store_slug:
+            activeCompanyId === OFFICIAL_SMOKING_PODS_COMPANY_ID
+              ? "smoking-pods"
+              : slugifyStoreName(updates.store_slug || updates.store_name || newConfig.store_slug || newConfig.store_name),
+          logo_url: newConfig.logo_url,
+          whatsapp_number: newConfig.whatsapp_number,
+          pix_key: newConfig.pix_key,
+          address: newConfig.address,
+          instagram_url: newConfig.instagram_url,
+          description: newConfig.description,
+          base_fare: newConfig.base_fare,
+          included_km: newConfig.included_km,
+          extra_km_fee: newConfig.extra_km_fee,
+          origin_cep: newConfig.origin_cep,
+        });
 
-        await supabase
-          .from("store_config")
-          .upsert({
-            ...configForStoreConfig,
-            company_id: activeCompanyId,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'company_id' });
+        savedInDb = storeSaveRes.ok;
 
         const companyUpdates: any = {};
         if (updates.store_name) companyUpdates.name = updates.store_name;
         if (updates.logo_url !== undefined) companyUpdates.logo_url = updates.logo_url;
-        
+        if (updates.whatsapp_number !== undefined) companyUpdates.phone = updates.whatsapp_number;
+
         if (
           updates.hide_out_of_stock_products !== undefined ||
           updates.hide_out_of_stock_variants !== undefined ||
@@ -344,16 +460,19 @@ export function useStoreConfig(companyIdOverride?: string) {
           };
         }
         if (Object.keys(companyUpdates).length > 0) {
-          await supabase.from("companies").update(companyUpdates).eq("id", activeCompanyId);
+          const { error: compErr } = await supabase.from("companies").update(companyUpdates).eq("id", activeCompanyId);
+          if (compErr) {
+            console.error("[useStoreConfig] Erro ao sincronizar companies:", compErr);
+          }
         }
       } catch (e) {
-        console.info("Erro ao salvar store_config no Supabase:", e);
+        console.error("[useStoreConfig] Erro ao salvar store_config no Supabase:", e);
       }
 
-      setSaveStatus("success");
+      setSaveStatus(savedInDb ? "success" : "error");
       setSaving(false);
       setTimeout(() => setSaveStatus("idle"), 3000);
-      return true;
+      return savedInDb;
     },
     [config, activeCompanyId]
   );
@@ -375,24 +494,31 @@ export function useStoreConfig(companyIdOverride?: string) {
       try {
         const supabase = await getSupabase();
 
-        const { error: updateError } = await supabase
-          .from("store_config")
-          .update({
-            whatsapp_number: val.normalized,
-            updated_at: new Date().toISOString()
-          })
-          .eq("company_id", effectiveCompanyId);
+        const effectiveStoreName = config?.store_name || authCompanyName || undefined;
+        const effectiveSlug =
+          effectiveCompanyId === OFFICIAL_SMOKING_PODS_COMPANY_ID
+            ? "smoking-pods"
+            : slugifyStoreName(config?.store_slug || effectiveStoreName || "");
 
-        if (updateError) {
-          console.error("Erro ao atualizar whatsapp_number em store_config:", updateError);
+        const storeSaveRes = await upsertStoreConfigRow(effectiveCompanyId, {
+          store_name: effectiveStoreName,
+          store_slug: effectiveSlug || undefined,
+          whatsapp_number: val.normalized,
+        });
+
+        if (!storeSaveRes.ok) {
+          console.error("Erro ao salvar whatsapp_number em store_config:", storeSaveRes.error);
           setSaving(false);
-          return { success: false, error: updateError.message };
+          return { success: false, error: storeSaveRes.error || "Erro ao salvar WhatsApp no banco" };
         }
 
-        await supabase
+        const { error: compErr } = await supabase
           .from("companies")
           .update({ phone: val.normalized })
           .eq("id", effectiveCompanyId);
+        if (compErr) {
+          console.warn("Aviso ao sincronizar phone em companies:", compErr);
+        }
 
         const updatedConfig = {
           ...config,

@@ -92,6 +92,63 @@ try {
 export const OFFICIAL_SMOKING_PODS_COMPANY_ID = "d7e1c479-32b4-40b8-b2d7-42fe4db1f8b5";
 const OFFICIAL_SMOKING_PODS_SLUGS = ["smoking-pods", "smoking-pods-01", "smokingpods"];
 
+export function slugifyTenantName(raw?: string | null): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)+/g, "");
+}
+
+function isCompanyRowAllowedForCatalog(row: {
+  id?: string | null;
+  is_active?: boolean | null;
+  template_type?: string | null;
+  payment_gateway?: any;
+} | null): boolean {
+  if (!row?.id) return false;
+  if (row.id === OFFICIAL_SMOKING_PODS_COMPANY_ID) return true;
+  if (row.is_active === false) return false;
+  const plan = String(row.payment_gateway?.plan || row.template_type || "").trim().toLowerCase();
+  if (plan === "gestao") return false;
+  return true;
+}
+
+async function verifyCatalogAccessForCompanyId(companyId: string): Promise<boolean> {
+  const cid = String(companyId || "").trim();
+  if (!cid) return false;
+  if (cid === OFFICIAL_SMOKING_PODS_COMPANY_ID) return true;
+
+  try {
+    const { data, error } = await supabase
+      .from("companies")
+      .select("id, is_active, template_type, payment_gateway")
+      .eq("id", cid)
+      .maybeSingle();
+
+    if (!error) {
+      // Com RLS ativo em companies (USING is_active = true), empresa bloqueada retorna data = null
+      if (!data) return false;
+      return isCompanyRowAllowedForCatalog(data);
+    }
+  } catch {}
+
+  // Se `companies` não for legível para anon, confia na presença da loja em `public_companies` ou `public_store_config`
+  try {
+    const { data: pubComp, error: pubErr } = await supabase
+      .from("public_companies")
+      .select("id")
+      .eq("id", cid)
+      .maybeSingle();
+    if (!pubErr) {
+      return Boolean(pubComp?.id);
+    }
+  } catch {}
+
+  return true;
+}
+
 export function getRequestedTenantSlugFromUrl(): string {
   if (typeof window === "undefined") return "";
   try {
@@ -106,7 +163,7 @@ export function getRequestedTenantSlugFromUrl(): string {
         }
       }
     }
-    return slug.trim().toLowerCase();
+    return slugifyTenantName(slug);
   } catch {
     return "";
   }
@@ -141,7 +198,9 @@ export async function resolveCatalogCompanyId(): Promise<string> {
         const urlParams = new URLSearchParams(window.location.search);
         const paramCompany = urlParams.get("company") || urlParams.get("c");
         if (paramCompany && paramCompany.trim().length > 0) {
-          return paramCompany.trim();
+          const cid = paramCompany.trim();
+          const allowed = await verifyCatalogAccessForCompanyId(cid);
+          return allowed ? cid : "";
         }
 
         const cleanSlug = getRequestedTenantSlugFromUrl();
@@ -151,6 +210,7 @@ export async function resolveCatalogCompanyId(): Promise<string> {
           }
 
           try {
+            // 1. Busca direta por store_slug na view pública `public_store_config`
             const { data: vStoreData } = await supabase
               .from("public_store_config")
               .select("company_id")
@@ -158,9 +218,11 @@ export async function resolveCatalogCompanyId(): Promise<string> {
               .maybeSingle();
 
             if (vStoreData?.company_id) {
-              return vStoreData.company_id;
+              const allowed = await verifyCatalogAccessForCompanyId(vStoreData.company_id);
+              return allowed ? vStoreData.company_id : "";
             }
 
+            // 2. Busca direta por store_slug na tabela `store_config`
             const { data: baseStoreData } = await supabase
               .from("store_config")
               .select("company_id")
@@ -168,28 +230,37 @@ export async function resolveCatalogCompanyId(): Promise<string> {
               .maybeSingle();
 
             if (baseStoreData?.company_id) {
-              return baseStoreData.company_id;
+              const allowed = await verifyCatalogAccessForCompanyId(baseStoreData.company_id);
+              return allowed ? baseStoreData.company_id : "";
             }
 
-            const formattedName = cleanSlug.replace(/-/g, " ");
-            const { data: vCompData } = await supabase
+            // 3. Fallback tolerante a acentos em `public_companies` (normalização NFD em JS: "Império Demo" -> "imperio-demo")
+            const { data: vCompList } = await supabase
               .from("public_companies")
-              .select("id")
-              .ilike("name", formattedName)
-              .maybeSingle();
+              .select("id, name");
 
-            if (vCompData?.id) {
-              return vCompData.id;
+            if (Array.isArray(vCompList) && vCompList.length > 0) {
+              const matchedPub = vCompList.find(
+                (row: any) => slugifyTenantName(row?.name) === cleanSlug
+              );
+              if (matchedPub?.id) {
+                const allowed = await verifyCatalogAccessForCompanyId(matchedPub.id);
+                return allowed ? matchedPub.id : "";
+              }
             }
 
-            const { data: baseCompData } = await supabase
+            // 4. Fallback tolerante a acentos em `companies` com checagem de status ativo e plano (bloqueia is_active=false e plano 'gestao')
+            const { data: baseCompList } = await supabase
               .from("companies")
-              .select("id")
-              .ilike("name", formattedName)
-              .maybeSingle();
+              .select("id, name, is_active, template_type, payment_gateway");
 
-            if (baseCompData?.id) {
-              return baseCompData.id;
+            if (Array.isArray(baseCompList) && baseCompList.length > 0) {
+              const matchedComp = baseCompList.find(
+                (row: any) => slugifyTenantName(row?.name) === cleanSlug
+              );
+              if (matchedComp?.id) {
+                return isCompanyRowAllowedForCatalog(matchedComp) ? matchedComp.id : "";
+              }
             }
           } catch (e) {
             console.warn("Erro ao buscar empresa por slug no catálogo:", e);

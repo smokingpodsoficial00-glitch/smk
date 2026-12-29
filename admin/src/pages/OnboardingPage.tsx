@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { supabase } from '../lib/supabase';
+import { upsertStoreConfigRow, slugifyStoreName } from '../lib/useStoreConfig';
 import { 
   Building2, 
   Phone, 
@@ -78,28 +79,29 @@ export function OnboardingPage() {
       localStorage.removeItem('store_config_fallback_v4');
     } catch (e) {}
 
-    // 3. Salva no banco de dados do Supabase com isolamento de tenant
+    // 3. Salva no banco de dados do Supabase com isolamento de tenant e verificação real de erro
     try {
       if (company?.id) {
-        await supabase.from('companies').update(onboardingData).eq('id', company.id);
+        const { error: compErr } = await supabase
+          .from('companies')
+          .update(onboardingData)
+          .eq('id', company.id);
+        if (compErr) {
+          console.error('[OnboardingPage] Erro ao atualizar companies:', compErr);
+        }
 
-        const generatedSlug = cleanName
-          .toLowerCase()
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/(^-|-$)+/g, "");
-
-        await supabase.from('store_config').upsert({
-          company_id: company.id,
+        const generatedSlug = slugifyStoreName(cleanName);
+        const storeRes = await upsertStoreConfigRow(company.id, {
           store_name: cleanName,
           store_slug: generatedSlug,
           whatsapp_number: cleanPhone,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'company_id' });
+        });
+        if (!storeRes.ok) {
+          console.error('[OnboardingPage] Erro ao persistir store_config:', storeRes.error);
+        }
       }
     } catch (err) {
-      console.warn('Aviso ao sincronizar ativação com Supabase:', err);
+      console.error('[OnboardingPage] Exceção ao sincronizar ativação com Supabase:', err);
     } finally {
       setLoading(false);
       // Contas com Catálogo vão para Configurações para liberar o link; plano Gestão vai direto ao painel operacional
