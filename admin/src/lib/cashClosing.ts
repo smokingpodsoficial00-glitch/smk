@@ -10,7 +10,7 @@
  */
 
 import { supabase } from "@/lib/supabase";
-import { getSaoPauloDateParts } from "@/lib/financialCycles";
+import { getSaoPauloDateParts, getCurrentCycle } from "@/lib/financialCycles";
 import {
   isOrderFiado,
   isOrderFiadoPending,
@@ -206,6 +206,15 @@ export function getTodaySaoPauloStartISO(): string {
   return `${getTodaySaoPauloDateKey()}T00:00:00-03:00`;
 }
 
+export function getCurrentCycleStartDateKey(): string {
+  const cycle = getCurrentCycle();
+  return `${cycle.year}-${String(cycle.month).padStart(2, "0")}-14`;
+}
+
+export function getCurrentCycleStartISO(): string {
+  return `${getCurrentCycleStartDateKey()}T00:00:00-03:00`;
+}
+
 export function formatDateKeyToBR(dateKey: string): string {
   if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || "—";
   const [y, m, d] = dateKey.split("-");
@@ -377,11 +386,14 @@ function diffDaysBetweenKeys(startKey: string, endKey: string): number {
 
 /**
  * Monta o resumo contínuo do caixa e estoque em aberto desde o último fechamento até agora.
- * - Se não houver fechamento anterior, começa às 00:00 de hoje (America/Sao_Paulo).
- * - Se houver fechamento anterior (ex: ontem às 22h ou hoje às 16h), pega TUDO após `lastClosing.closedAt`.
+ * - Se houver fechamento anterior (ex: ontem às 22h ou hoje às 16h), pega TUDO após `lastClosing.closedAt`
+ *   e continua agregando dia após dia até o próximo fechamento ser salvo.
+ * - Se ainda NÃO houver nenhum fechamento anterior, agrega continuamente a partir de `initialStartIso`
+ *   (por padrão, o início do ciclo financeiro atual), evitando zerar à meia-noite antes do 1º fechamento.
  */
 export function buildContinuousCashSummary(params: {
   lastClosing?: CashClosingRecord | null;
+  initialStartIso?: string;
   orders: any[];
   products?: any[];
   repurchases?: any[];
@@ -391,25 +403,31 @@ export function buildContinuousCashSummary(params: {
 }): ContinuousCashSummary {
   const {
     lastClosing = null,
+    initialStartIso,
     orders = [],
     products = [],
     repurchases = [],
     partnerTransactions = [],
     officialRealCash = 0,
-    nowIso = new Date().toISOString(),
   } = params;
 
+  const hasExplicitEndCutoff = Boolean(params.nowIso);
   const hasPreviousClosing = Boolean(lastClosing?.closedAt);
-  const periodStartAt = hasPreviousClosing ? lastClosing!.closedAt : getTodaySaoPauloStartISO();
-  const periodEndAt = nowIso;
+  const periodStartAt = hasPreviousClosing
+    ? lastClosing!.closedAt
+    : initialStartIso || getCurrentCycleStartISO();
+  const periodEndAt = params.nowIso || new Date().toISOString();
 
   const startParts = getDatePartsSP(periodStartAt)!;
   const endParts = getDatePartsSP(periodEndAt)!;
   const startMs = startParts.ms;
   const endMs = endParts.ms;
 
-  const isInPeriod = (ms: number) =>
-    hasPreviousClosing ? ms > startMs && ms <= endMs : ms >= startMs && ms <= endMs;
+  const isInPeriod = (ms: number) => {
+    const afterStart = hasPreviousClosing ? ms > startMs : ms >= startMs;
+    if (!afterStart) return false;
+    return hasExplicitEndCutoff ? ms <= endMs : true;
+  };
 
   // ── 1. Estoque Atual (base real da prateleira) ──
   let currentTotalStock = 0;
@@ -810,15 +828,17 @@ export function buildContinuousCashSummary(params: {
 
   const dayDiff = diffDaysBetweenKeys(startParts.dateKey, endParts.dateKey);
   const accumulatedDaysCount = dayDiff + 1;
-  const spansMultipleDays = dayGroups.length > 1 || (hasPreviousClosing && dayDiff >= 1);
+  const spansMultipleDays = dayGroups.length > 1 || dayDiff >= 1;
 
   const periodStartLabel = hasPreviousClosing
     ? `${startParts.dateShort} às ${startParts.timeStr}`
-    : `Hoje (${endParts.dateShort}) desde 00:00`;
+    : startParts.dateKey === endParts.dateKey
+    ? `hoje (${endParts.dateShort}) às 00:00`
+    : `${startParts.dateShort} (1º fechamento)`;
 
   const periodShortLabel = hasPreviousClosing
     ? `${startParts.dateShort} ${startParts.timeStr} → Agora`
-    : `${endParts.dateShort} 00:00 → Agora`;
+    : `${startParts.dateShort} 00:00 → Agora`;
 
   return {
     periodStartAt,
@@ -1070,4 +1090,54 @@ export function getSalesForClosingRecord(
     isFiadoPending: s.isFiadoPending,
     fiadoUpfrontPaid: s.fiadoUpfrontPaid,
   }));
+}
+
+/**
+ * Conta rapidamente quantas vendas estão em aberto (não fechadas) desde o último fechamento
+ * (ou desde o início do ciclo atual se ainda não houver nenhum fechamento salvo).
+ */
+export function countOpenUnclosedSales(
+  lastClosing: CashClosingRecord | null,
+  orders: any[] = []
+): number {
+  const hasPreviousClosing = Boolean(lastClosing?.closedAt);
+  const periodStartAt = hasPreviousClosing
+    ? lastClosing!.closedAt
+    : getCurrentCycleStartISO();
+  const startParts = getDatePartsSP(periodStartAt);
+  if (!startParts) return 0;
+  const startMs = startParts.ms;
+  const isAfterStart = (ms: number) => (hasPreviousClosing ? ms > startMs : ms >= startMs);
+
+  let count = 0;
+  for (const order of orders) {
+    if (!order) continue;
+    const isCancelled =
+      order.delivery_status === "CANCELADO" ||
+      order.status === "CANCELADO" ||
+      order.payment_status === "CANCELADO";
+    if (isCancelled) continue;
+    if (typeof order.client_phone === "string" && order.client_phone.startsWith("__SYSTEM_")) {
+      continue;
+    }
+
+    const sp = getDatePartsSP(order.created_at || order.date);
+    if (!sp) continue;
+
+    if (isAfterStart(sp.ms)) {
+      count += 1;
+      continue;
+    }
+
+    if (isOrderFiado(order) && !isOrderFiadoPending(order)) {
+      const fiadoInfo = extractFiadoInfo(order);
+      if (fiadoInfo.paidAt) {
+        const paidSp = getDatePartsSP(fiadoInfo.paidAt);
+        if (paidSp && isAfterStart(paidSp.ms)) {
+          count += 1;
+        }
+      }
+    }
+  }
+  return count;
 }

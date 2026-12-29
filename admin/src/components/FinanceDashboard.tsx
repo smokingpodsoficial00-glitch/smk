@@ -95,7 +95,7 @@ import {
 import { RepurchaseComparisonModal } from "./finance/RepurchaseComparisonModal";
 import { CashClosingModal } from "./finance/CashClosingModal";
 import { CashClosingHistoryTab } from "./finance/CashClosingHistoryTab";
-import { fetchCashClosings, type CashClosingRecord } from "@/lib/cashClosing";
+import { fetchCashClosings, countOpenUnclosedSales, type CashClosingRecord } from "@/lib/cashClosing";
 import { RegisterStockModal } from "./stock/RegisterStockModal";
 import {
   calculateUnifiedFinancials,
@@ -1271,6 +1271,11 @@ export default function FinanceDashboard({
       active = false;
     };
   }, [company?.id]);
+
+  const openCashClosingCount = useMemo(
+    () => countOpenUnclosedSales(cashClosings[0] || null, allValidOrders),
+    [cashClosings, allValidOrders]
+  );
 
   // Metas Semanais (4 Semanas do Ciclo 14 -> 13)
   const [weeklyGoalsConfig, setWeeklyGoalsConfig] = useState<WeeklyGoalsConfig>(() =>
@@ -2865,6 +2870,11 @@ export default function FinanceDashboard({
           >
             <ClipboardCheck className="size-3.5 text-emerald-400" />
             <span>Fechamento de Caixa</span>
+            {openCashClosingCount > 0 && (
+              <span className="bg-emerald-400 text-black text-[10px] font-black px-1.5 py-0.2 rounded-full">
+                {openCashClosingCount}
+              </span>
+            )}
           </button>
 
           {/* Botão Vendas Nacionais (Fora de SP) */}
@@ -6594,6 +6604,7 @@ export default function FinanceDashboard({
       <ManualSaleModal
         isOpen={isCashClosingSaleModalOpen}
         onClose={() => setIsCashClosingSaleModalOpen(false)}
+        companyId={targetCompanyId}
         defaultIsNational={false}
         onSaleSuccess={() => {
           setIsCashClosingSaleModalOpen(false);

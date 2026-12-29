@@ -17,6 +17,7 @@ import {
   buildContinuousCashSummary,
   fetchCashClosings,
   saveCashClosingRecord,
+  getCurrentCycleStartDateKey,
   type CashClosingRecord,
   type CashClosingCompareMode,
   type CashPaymentBucket,
@@ -66,6 +67,10 @@ export function CashClosingModal({
   const [isSaving, setIsSaving] = useState(false);
 
   const [closings, setClosings] = useState<CashClosingRecord[]>(initialClosings || []);
+  const [firstClosingStartDate, setFirstClosingStartDate] = useState<string>(() =>
+    getCurrentCycleStartDateKey()
+  );
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     if (initialClosings) setClosings(initialClosings);
@@ -78,6 +83,7 @@ export function CashClosingModal({
     setStockSearch("");
     setFormError(null);
     setSuccessMessage(null);
+    setRefreshTick((t) => t + 1);
     fetchCashClosings(companyId).then((records) => {
       setClosings(records);
       onClosingsChanged?.(records);
@@ -87,15 +93,29 @@ export function CashClosingModal({
   const lastClosing = closings.length > 0 ? closings[0] : null;
 
   const summary = useMemo(() => {
+    const initialStartIso =
+      !lastClosing && firstClosingStartDate
+        ? `${firstClosingStartDate}T00:00:00-03:00`
+        : undefined;
     return buildContinuousCashSummary({
       lastClosing,
+      initialStartIso,
       orders,
       products,
       repurchases,
       partnerTransactions,
       officialRealCash,
     });
-  }, [lastClosing, orders, products, repurchases, partnerTransactions, officialRealCash]);
+  }, [
+    lastClosing,
+    firstClosingStartDate,
+    orders,
+    products,
+    repurchases,
+    partnerTransactions,
+    officialRealCash,
+    refreshTick,
+  ]);
 
   const filteredDayGroups = useMemo(() => {
     if (paymentFilter === "ALL") return summary.dayGroups;
@@ -290,15 +310,35 @@ export function CashClosingModal({
               <ClipboardCheck className="size-5 text-emerald-400" />
               <span>Fechamento de Caixa</span>
             </h3>
-            <p className="text-xs text-white/45 mt-0.5">
-              {summary.hasPreviousClosing
-                ? `Em aberto desde ${summary.periodStartLabel}`
-                : summary.periodStartLabel}
-              {" · "}Não altera o Caixa Real
+            <p className="text-xs text-white/45 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <span>
+                {summary.hasPreviousClosing
+                  ? `Em aberto desde ${summary.periodStartLabel}`
+                  : `Em aberto desde ${summary.periodStartLabel}`}
+              </span>
+              {summary.dayGroups.length > 1 && (
+                <span className="text-emerald-400 font-semibold">
+                  · {summary.dayGroups.length} dias acumulados
+                </span>
+              )}
+              <span>· Não altera o Caixa Real</span>
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {!summary.hasPreviousClosing && (
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-[11px] text-white/60">
+                <span>Desde:</span>
+                <input
+                  type="date"
+                  value={firstClosingStartDate}
+                  onChange={(e) => {
+                    if (e.target.value) setFirstClosingStartDate(e.target.value);
+                  }}
+                  className="bg-transparent text-white font-semibold text-[11px] focus:outline-none cursor-pointer [color-scheme:dark]"
+                />
+              </label>
+            )}
             {onOpenRegisterSale && (
               <button
                 type="button"
