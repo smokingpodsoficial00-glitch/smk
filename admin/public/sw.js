@@ -25,8 +25,8 @@ self.addEventListener("push", (event) => {
 
   const options = {
     body: payload.body,
-    icon: "/favicon.svg",
-    badge: "/favicon.svg",
+    icon: "/icon-192.png",
+    badge: "/favicon-smk.png",
     vibrate: [250, 100, 250, 100, 350],
     requireInteraction: true,
     tag: "smk-sale-" + Date.now(),
