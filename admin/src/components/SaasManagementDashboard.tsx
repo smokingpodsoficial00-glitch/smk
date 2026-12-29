@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../contexts/AuthContext';
 import {
   SMK_PLANS,
   resolveCompanyPlan,
@@ -36,7 +37,9 @@ import {
   Zap,
   Package,
   Trash2,
-  CreditCard
+  CreditCard,
+  Clock,
+  Loader2
 } from 'lucide-react';
 
 interface CompanyData {
@@ -59,7 +62,33 @@ interface StoreStats {
   ordersCount: number;
 }
 
+interface ActivationInviteRecord {
+  id: string;
+  token: string;
+  plan: SmkPlanId;
+  store_name?: string | null;
+  manager_name?: string | null;
+  email?: string | null;
+  expires_at: string;
+  used_at?: string | null;
+  created_at: string;
+}
+
+function generateCryptoInviteToken(): string {
+  const bytes = new Uint8Array(12);
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `smk_${hex}`;
+}
+
 export function SaasManagementDashboard() {
+  const { user } = useAuth();
   const [companies, setCompanies] = useState<CompanyData[]>([]);
   const [ordersByCompany, setOrdersByCompany] = useState<Record<string, number>>({});
   const [totalOrders, setTotalOrders] = useState<number>(0);
@@ -83,7 +112,7 @@ export function SaasManagementDashboard() {
   const [loadingStats, setLoadingStats] = useState(false);
   const [updatingPlanId, setUpdatingPlanId] = useState<SmkPlanId | null>(null);
 
-  // Modal Gerador de Link de Ativação (Pix)
+  // Modal Gerador de Link de Ativação Único (Token no Banco)
   const [showPixLinkModal, setShowPixLinkModal] = useState(false);
   const [pixStoreName, setPixStoreName] = useState('');
   const [pixManagerName, setPixManagerName] = useState('');
@@ -91,6 +120,12 @@ export function SaasManagementDashboard() {
   const [pixEmail, setPixEmail] = useState('');
   const [pixPlan, setPixPlan] = useState<SmkPlanId>('combo');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [generatingInvite, setGeneratingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [generatedActivationLink, setGeneratedActivationLink] = useState('');
+  const [generatedInviteExpiresAt, setGeneratedInviteExpiresAt] = useState<string | null>(null);
+  const [recentInvites, setRecentInvites] = useState<ActivationInviteRecord[]>([]);
+  const [loadingInvites, setLoadingInvites] = useState(false);
 
   const saasCatalogBase = ((import.meta as any).env?.VITE_SAAS_CATALOG_BASE_URL || 'https://tabeladevalores-pods.vercel.app').replace(/\/+$/, '');
 
@@ -348,32 +383,119 @@ export function SaasManagementDashboard() {
     }
   };
 
-  // Geração do Link de Ativação Inicial
-  const generatedActivationLink = useMemo(() => {
-    const params = new URLSearchParams();
-    params.set('origem', 'pix');
-    if (pixEmail) params.set('email', pixEmail.trim().toLowerCase());
-    if (pixStoreName) params.set('loja', pixStoreName.trim());
-    if (pixManagerName) params.set('nome', pixManagerName.trim());
-    if (pixPhone) params.set('whatsapp', pixPhone.trim());
-    params.set('plano', pixPlan);
-    return `https://smk-system.vercel.app/ativar-conta?${params.toString()}`;
-  }, [pixEmail, pixStoreName, pixManagerName, pixPhone, pixPlan]);
+  const loadRecentInvites = async () => {
+    setLoadingInvites(true);
+    try {
+      const { data, error } = await supabase
+        .from('activation_invites')
+        .select('id, token, plan, store_name, manager_name, email, expires_at, used_at, created_at')
+        .order('created_at', { ascending: false })
+        .limit(5);
+
+      if (!error && data) {
+        setRecentInvites(data as ActivationInviteRecord[]);
+      }
+    } catch (err) {
+      console.warn('Erro ao carregar convites recentes:', err);
+    } finally {
+      setLoadingInvites(false);
+    }
+  };
+
+  const openPixLinkModal = () => {
+    setInviteError(null);
+    setGeneratedActivationLink('');
+    setGeneratedInviteExpiresAt(null);
+    setCopiedLink(false);
+    setShowPixLinkModal(true);
+    loadRecentInvites();
+  };
+
+  const clearGeneratedInvite = () => {
+    if (generatedActivationLink) {
+      setGeneratedActivationLink('');
+      setGeneratedInviteExpiresAt(null);
+      setCopiedLink(false);
+    }
+    if (inviteError) setInviteError(null);
+  };
+
+  // Geração segura de Convite Único no Supabase
+  const handleGenerateInviteLink = async () => {
+    setGeneratingInvite(true);
+    setInviteError(null);
+    setCopiedLink(false);
+
+    try {
+      const token = generateCryptoInviteToken();
+      const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+
+      const { error } = await supabase.from('activation_invites').insert({
+        token,
+        plan: pixPlan,
+        store_name: pixStoreName.trim() || null,
+        manager_name: pixManagerName.trim() || null,
+        phone: pixPhone.trim() || null,
+        email: pixEmail.trim().toLowerCase() || null,
+        created_by_email: user?.email || null,
+        expires_at: expiresAt,
+      });
+
+      if (error) {
+        console.error('Erro ao gravar activation_invite:', error);
+        const msg = error.message.toLowerCase();
+        if (msg.includes('activation_invites') || msg.includes('does not exist')) {
+          setInviteError('Tabela activation_invites ainda não existe no Supabase. Execute a migration 013_activation_invites.sql no SQL Editor.');
+        } else {
+          setInviteError('Não foi possível gerar o convite seguro: ' + error.message);
+        }
+        return;
+      }
+
+      const link = `https://smk-system.vercel.app/ativar-conta?token=${encodeURIComponent(token)}`;
+      setGeneratedActivationLink(link);
+      setGeneratedInviteExpiresAt(expiresAt);
+      loadRecentInvites();
+    } catch (err: any) {
+      setInviteError('Erro inesperado ao gerar convite: ' + (err?.message || 'desconhecido'));
+    } finally {
+      setGeneratingInvite(false);
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId: string) => {
+    try {
+      const { error } = await supabase
+        .from('activation_invites')
+        .delete()
+        .eq('id', inviteId)
+        .is('used_at', null);
+
+      if (!error) {
+        setRecentInvites((prev) => prev.filter((inv) => inv.id !== inviteId));
+      }
+    } catch (err) {
+      console.warn('Erro ao revogar convite:', err);
+    }
+  };
 
   const handleCopyLink = () => {
+    if (!generatedActivationLink) return;
     navigator.clipboard.writeText(generatedActivationLink);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 3000);
   };
 
   const whatsappMessageLink = useMemo(() => {
-    const text = `Olá${pixManagerName ? ` ${pixManagerName}` : ''}! 🎉 Confirmamos o seu pagamento da assinatura do *SMK System*!\n\n` +
-      `Aqui está o seu link exclusivo para ativar a sua loja e cadastrar sua senha de acesso imediato:\n\n` +
+    if (!generatedActivationLink) return '#';
+    const planLabel = SMK_PLANS[pixPlan]?.shortName || 'SMK System';
+    const text = `Olá${pixManagerName ? ` ${pixManagerName}` : ''}! 🎉 Confirmamos o seu pagamento da assinatura do *${planLabel}*!\n\n` +
+      `Aqui está o seu link exclusivo (de uso único) para ativar a sua loja e cadastrar sua senha de acesso:\n\n` +
       `🔗 ${generatedActivationLink}\n\n` +
-      `Basta clicar no link acima, preencher sua senha e o seu sistema estará 100% liberado! 🚀`;
+      `Basta clicar no link acima, conferir seus dados e definir sua senha para liberar o seu painel! 🚀`;
     const cleanNum = pixPhone.replace(/\D/g, '');
     return `https://wa.me/55${cleanNum}?text=${encodeURIComponent(text)}`;
-  }, [pixManagerName, generatedActivationLink, pixPhone]);
+  }, [pixManagerName, pixPlan, generatedActivationLink, pixPhone]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#050505] text-white p-4 sm:p-6 lg:p-8 space-y-6 font-sans">
@@ -414,11 +536,11 @@ export function SaasManagementDashboard() {
           </button>
 
           <button
-            onClick={() => setShowPixLinkModal(true)}
+            onClick={openPixLinkModal}
             className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.15)] active:scale-95"
           >
             <Sparkles className="size-3.5 text-amber-400" />
-            <span>Gerar Link de Ativação (Pix)</span>
+            <span>Gerar Link Único de Ativação</span>
           </button>
 
           <a
@@ -1148,20 +1270,20 @@ export function SaasManagementDashboard() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 4: GERADOR DE LINK DE ATIVAÇÃO MANUAL (PIX)                        */}
+      {/* MODAL 4: GERADOR DE LINK ÚNICO DE ATIVAÇÃO (TOKEN NO BANCO)               */}
       {/* ========================================================================= */}
       {showPixLinkModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0e0e0e] border border-amber-500/30 rounded-3xl max-w-lg w-full p-6 sm:p-7 space-y-5 shadow-2xl animate-in fade-in-50 duration-200">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[#0e0e0e] border border-amber-500/30 rounded-3xl max-w-lg w-full p-6 sm:p-7 space-y-5 shadow-2xl animate-in fade-in-50 duration-200 my-auto">
             
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                  <Sparkles className="size-5" />
+                  <ShieldCheck className="size-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white">Gerar Link de Ativação (Pix)</h3>
-                  <p className="text-[11px] text-white/50">Crie o link de liberação para enviar ao novo cliente no WhatsApp</p>
+                  <h3 className="text-base font-bold text-white">Gerar Convite Único de Ativação</h3>
+                  <p className="text-[11px] text-white/50">Token exclusivo de 1 uso válido por 72h após pagamento confirmado</p>
                 </div>
               </div>
               <button
@@ -1178,7 +1300,7 @@ export function SaasManagementDashboard() {
                 <input
                   type="text"
                   value={pixStoreName}
-                  onChange={(e) => setPixStoreName(e.target.value)}
+                  onChange={(e) => { setPixStoreName(e.target.value); clearGeneratedInvite(); }}
                   placeholder="Ex: Loja Central Store"
                   className="w-full bg-[#141414] border border-white/10 rounded-xl py-2.5 px-3 text-xs text-white focus:outline-none focus:border-amber-500/60"
                 />
@@ -1190,7 +1312,7 @@ export function SaasManagementDashboard() {
                   <input
                     type="text"
                     value={pixManagerName}
-                    onChange={(e) => setPixManagerName(e.target.value)}
+                    onChange={(e) => { setPixManagerName(e.target.value); clearGeneratedInvite(); }}
                     placeholder="Ex: Carlos"
                     className="w-full bg-[#141414] border border-white/10 rounded-xl py-2.5 px-3 text-xs text-white focus:outline-none focus:border-amber-500/60"
                   />
@@ -1201,7 +1323,7 @@ export function SaasManagementDashboard() {
                   <input
                     type="text"
                     value={pixPhone}
-                    onChange={(e) => setPixPhone(e.target.value)}
+                    onChange={(e) => { setPixPhone(e.target.value); clearGeneratedInvite(); }}
                     placeholder="(11) 99999-9999"
                     className="w-full bg-[#141414] border border-white/10 rounded-xl py-2.5 px-3 text-xs text-white focus:outline-none focus:border-amber-500/60"
                   />
@@ -1213,7 +1335,7 @@ export function SaasManagementDashboard() {
                 <input
                   type="email"
                   value={pixEmail}
-                  onChange={(e) => setPixEmail(e.target.value)}
+                  onChange={(e) => { setPixEmail(e.target.value); clearGeneratedInvite(); }}
                   placeholder="cliente@email.com"
                   className="w-full bg-[#141414] border border-white/10 rounded-xl py-2.5 px-3 text-xs text-white focus:outline-none focus:border-amber-500/60"
                 />
@@ -1224,7 +1346,7 @@ export function SaasManagementDashboard() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => setPixPlan('combo')}
+                    onClick={() => { setPixPlan('combo'); clearGeneratedInvite(); }}
                     className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left ${
                       pixPlan === 'combo'
                         ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
@@ -1236,7 +1358,7 @@ export function SaasManagementDashboard() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPixPlan('fundador')}
+                    onClick={() => { setPixPlan('fundador'); clearGeneratedInvite(); }}
                     className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left ${
                       pixPlan === 'fundador'
                         ? 'border-amber-500 bg-amber-500/20 text-amber-300'
@@ -1248,7 +1370,7 @@ export function SaasManagementDashboard() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPixPlan('gestao')}
+                    onClick={() => { setPixPlan('gestao'); clearGeneratedInvite(); }}
                     className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left ${
                       pixPlan === 'gestao'
                         ? 'border-white/60 bg-white/15 text-white'
@@ -1261,39 +1383,133 @@ export function SaasManagementDashboard() {
                 </div>
               </div>
 
-              {/* Link Gerado Preview */}
-              <div className="pt-2">
-                <label className="block text-white/50 text-[11px] mb-1 font-mono">Link de Ativação Pronto:</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={generatedActivationLink}
-                    className="w-full bg-black/60 border border-white/10 rounded-xl py-2 px-3 text-[11px] text-white/60 font-mono truncate"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCopyLink}
-                    className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-black font-extrabold text-xs shrink-0 flex items-center gap-1 transition-all cursor-pointer active:scale-95"
-                  >
-                    {copiedLink ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
-                    <span>{copiedLink ? 'Copiado!' : 'Copiar'}</span>
-                  </button>
+              {inviteError && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-[11px] leading-relaxed">
+                  {inviteError}
                 </div>
+              )}
+
+              {!generatedActivationLink ? (
+                <button
+                  type="button"
+                  disabled={generatingInvite}
+                  onClick={handleGenerateInviteLink}
+                  className="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black font-black text-xs transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(245,158,11,0.25)] cursor-pointer active:scale-95"
+                >
+                  {generatingInvite ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      <span>Registrando token seguro...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="size-4" />
+                      <span>Gerar Link Único Seguro (Uso Único)</span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <div className="pt-2 space-y-2 bg-emerald-950/20 border border-emerald-500/30 p-3.5 rounded-2xl">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-emerald-400 font-bold flex items-center gap-1.5">
+                      <CheckCircle2 className="size-3.5" />
+                      Convite único ativo!
+                    </span>
+                    {generatedInviteExpiresAt && (
+                      <span className="text-white/40 font-mono flex items-center gap-1">
+                        <Clock className="size-3" />
+                        Expira em 72h
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={generatedActivationLink}
+                      className="w-full bg-black/60 border border-white/10 rounded-xl py-2 px-3 text-[11px] text-white/80 font-mono truncate"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-black font-extrabold text-xs shrink-0 flex items-center gap-1 transition-all cursor-pointer active:scale-95"
+                    >
+                      {copiedLink ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                      <span>{copiedLink ? 'Copiado!' : 'Copiar'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Últimos convites gerados */}
+              <div className="pt-2 border-t border-white/10 space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-white/50 font-semibold">
+                  <span>Últimos Convites Gerados</span>
+                  {loadingInvites && <span className="text-[10px] font-mono">Carregando...</span>}
+                </div>
+                {recentInvites.length === 0 ? (
+                  <p className="text-[11px] text-white/30">Nenhum convite registrado recentemente.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    {recentInvites.map((inv) => {
+                      const isUsed = Boolean(inv.used_at);
+                      const isExpired = !isUsed && new Date(inv.expires_at).getTime() <= Date.now();
+                      return (
+                        <div key={inv.id} className="flex items-center justify-between gap-2 bg-[#141414] border border-white/5 rounded-xl px-3 py-2 text-[11px]">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate">
+                              {inv.store_name || inv.email || inv.token}
+                            </div>
+                            <div className="text-[10px] text-white/40 font-mono truncate">
+                              {SMK_PLANS[inv.plan]?.shortName || inv.plan} • {inv.token.slice(0, 12)}...
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isUsed ? (
+                              <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/50 text-[10px] font-bold">
+                                Utilizado
+                              </span>
+                            ) : isExpired ? (
+                              <span className="px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 text-[10px] font-bold">
+                                Expirado
+                              </span>
+                            ) : (
+                              <>
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">
+                                  Disponível
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevokeInvite(inv.id)}
+                                  className="text-red-400/80 hover:text-red-300 text-[10px] font-bold cursor-pointer"
+                                  title="Revogar convite não utilizado"
+                                >
+                                  Revogar
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
             </div>
 
             <div className="flex flex-col gap-2 pt-2">
-              <a
-                href={whatsappMessageLink}
-                target="_blank"
-                rel="noreferrer"
-                className="w-full py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-black font-black text-xs transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(37,211,102,0.3)] active:scale-95 cursor-pointer text-center"
-              >
-                <MessageCircle className="size-4 fill-black" />
-                <span>Enviar Link Formatado no WhatsApp do Cliente</span>
-              </a>
+              {generatedActivationLink && (
+                <a
+                  href={whatsappMessageLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-black font-black text-xs transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(37,211,102,0.3)] active:scale-95 cursor-pointer text-center"
+                >
+                  <MessageCircle className="size-4 fill-black" />
+                  <span>Enviar Link Único no WhatsApp do Cliente</span>
+                </a>
+              )}
 
               <button
                 type="button"

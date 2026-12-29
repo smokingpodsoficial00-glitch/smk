@@ -70,7 +70,7 @@ interface AuthContextType {
   loading: boolean;
   authState: AuthState;
   signIn: (email: string, pass: string) => Promise<{ error: Error | null }>;
-  signUp: (data: RegisterData) => Promise<{ error: Error | null }>;
+  signUp: (data: RegisterData) => Promise<{ error: Error | null; companyId?: string }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: Error | null }>;
   refreshCompany: () => Promise<void>;
@@ -783,27 +783,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           errMsg.includes('over_email_send_rate_limit') ||
           errMsg.includes('security purposes');
 
-        if (isRateLimit) {
-          // Bypass automático quando o servidor gratuito de e-mail do Supabase atinge limite por hora
-          const generatedUid = typeof crypto !== 'undefined' && crypto.randomUUID
-            ? crypto.randomUUID()
-            : `usr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-
-          activeAuthUser = {
-            id: generatedUid,
-            email: cleanEmail,
-            aud: 'authenticated',
-            role: 'authenticated',
-            app_metadata: {},
-            user_metadata: {
-              full_name: data.managerName,
-              company_name: data.companyName,
-            },
-            created_at: new Date().toISOString(),
-          } as User;
-        } else {
-          return { error: new Error(authError?.message || 'Erro ao criar conta no Supabase Auth.') };
-        }
+        return {
+          error: new Error(
+            isRateLimit
+              ? 'Limite temporário de cadastros atingido. Aguarde 1 minuto e tente novamente.'
+              : authError?.message || 'Erro ao criar conta no Supabase Auth.'
+          ),
+        };
       }
 
       // 2. Insere a nova empresa na tabela `companies` do Supabase DB Oficial
@@ -819,7 +805,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           is_active: true,
           payment_gateway: {
             manager_name: data.managerName,
-            auth_fallback_pass: data.password,
             plan: resolvedPlan,
             billing_cycle: 'mensal',
             is_founder: resolvedPlan === 'fundador',
@@ -874,7 +859,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       saveLocalSession(activeAuthUser, finalCompany, finalCompUser);
       setAuthState('AUTHENTICATED_AUTHORIZED');
 
-      return { error: null };
+      return { error: null, companyId: finalCompany.id };
     } catch (err: any) {
       console.error('Erro no signUp:', err);
       return { error: new Error(err.message || 'Erro ao cadastrar empresa.') };
