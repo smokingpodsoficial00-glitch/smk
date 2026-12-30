@@ -301,33 +301,43 @@ export function CashClosingModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150">
-      <div className="bg-[#0a0a0c] border border-white/10 rounded-3xl max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl text-white overflow-hidden">
+    <div className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-5 animate-in fade-in duration-150">
+      <div className="bg-[#0a0a0c] border border-white/10 rounded-t-3xl sm:rounded-3xl max-w-5xl w-full h-[94dvh] sm:h-auto sm:max-h-[90vh] flex flex-col shadow-2xl text-white overflow-hidden">
         {/* ━━━ HEADER TRADICIONAL SMK ━━━ */}
-        <div className="px-5 sm:px-6 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-[#0e0e10]">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
-              <ClipboardCheck className="size-5 text-emerald-400" />
-              <span>Fechamento de Caixa</span>
-            </h3>
-            <p className="text-xs text-white/45 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
-              <span>
-                {summary.hasPreviousClosing
-                  ? `Em aberto desde ${summary.periodStartLabel}`
-                  : `Em aberto desde ${summary.periodStartLabel}`}
-              </span>
-              {summary.dayGroups.length > 1 && (
-                <span className="text-emerald-400 font-semibold">
-                  · {summary.dayGroups.length} dias acumulados
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0 bg-[#0e0e10]">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
+                <ClipboardCheck className="size-4 sm:size-5 text-emerald-400 shrink-0" />
+                <span className="truncate">Fechamento de Caixa</span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-white/45 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <span>
+                  {summary.hasPreviousClosing
+                    ? `Em aberto desde ${summary.periodStartLabel}`
+                    : `Em aberto desde ${summary.periodStartLabel}`}
                 </span>
-              )}
-              <span>· Não altera o Caixa Real</span>
-            </p>
+                {summary.dayGroups.length > 1 && (
+                  <span className="text-emerald-400 font-semibold">
+                    · {summary.dayGroups.length} dias acumulados
+                  </span>
+                )}
+                <span className="hidden sm:inline">· Não altera o Caixa Real</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="sm:hidden p-1.5 rounded-xl text-white/60 hover:text-white bg-white/5 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              title="Fechar"
+            >
+              <X className="size-4" />
+            </button>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             {!summary.hasPreviousClosing && (
-              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-[11px] text-white/60">
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-[11px] text-white/60 flex-1 sm:flex-initial justify-center">
                 <span>Desde:</span>
                 <input
                   type="date"
@@ -343,7 +353,7 @@ export function CashClosingModal({
               <button
                 type="button"
                 onClick={onOpenRegisterSale}
-                className="inline-flex items-center gap-1.5 bg-white hover:bg-white/90 text-black font-bold text-xs px-3.5 py-2 rounded-xl transition-all active:scale-95 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-white/90 text-black font-bold text-xs px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl transition-all active:scale-95 cursor-pointer flex-1 sm:flex-initial"
               >
                 <Plus className="size-3.5 stroke-[2.5]" />
                 <span>Registrar Venda</span>
@@ -352,7 +362,7 @@ export function CashClosingModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="hidden sm:flex p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               title="Fechar"
             >
               <X className="size-4" />
