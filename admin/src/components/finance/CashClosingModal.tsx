@@ -301,8 +301,8 @@ export function CashClosingModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-5 animate-in fade-in duration-150">
-      <div className="bg-[#0a0a0c] border border-white/10 rounded-t-3xl sm:rounded-3xl max-w-5xl w-full h-[94dvh] sm:h-auto sm:max-h-[90vh] flex flex-col shadow-2xl text-white overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-5 animate-in fade-in duration-150">
+      <div className="bg-[#0a0a0c] border border-white/10 rounded-t-3xl sm:rounded-3xl max-w-5xl w-full h-[94dvh] sm:h-auto sm:max-h-[90vh] flex flex-col shadow-2xl text-white overflow-hidden pb-[env(safe-area-inset-bottom,0px)]">
         {/* ━━━ HEADER TRADICIONAL SMK ━━━ */}
         <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0 bg-[#0e0e10]">
           <div className="flex items-start justify-between gap-2">
@@ -371,31 +371,31 @@ export function CashClosingModal({
         </div>
 
         {/* ━━━ ABAS DO MODAL (FECHAMENTO + ESTOQUE) ━━━ */}
-        <div className="px-5 sm:px-6 pt-3.5 pb-2 border-b border-white/5 flex items-center justify-between gap-2 shrink-0 bg-[#0a0a0c]">
-          <div className="flex items-center gap-2">
+        <div className="px-4 sm:px-6 pt-3 pb-2 border-b border-white/5 flex items-center justify-between gap-2 shrink-0 bg-[#0a0a0c] overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab("fechamento")}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === "fechamento"
                   ? "bg-emerald-500 text-black"
                   : "bg-[#0e0e10] text-white/60 hover:text-white border border-white/10"
               }`}
             >
-              <ClipboardCheck className="size-3.5" />
+              <ClipboardCheck className="size-3.5 shrink-0" />
               <span>Fechamento</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab("estoque")}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === "estoque"
                   ? "bg-emerald-500 text-black"
                   : "bg-[#0e0e10] text-white/60 hover:text-white border border-white/10"
               }`}
             >
-              <Box className="size-3.5" />
+              <Box className="size-3.5 shrink-0" />
               <span>Estoque ({summary.stock.remainingCount})</span>
             </button>
           </div>
@@ -407,16 +407,16 @@ export function CashClosingModal({
                 onClose();
                 onOpenHistoryTab();
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/55 hover:text-emerald-400 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-white/60 hover:text-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <History className="size-3.5" />
+              <History className="size-3.5 shrink-0" />
               <span>Histórico ({closings.length})</span>
             </button>
           )}
         </div>
 
         {/* ━━━ CONTEÚDO ━━━ */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-5 sm:p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-3.5 sm:p-6 space-y-4 sm:space-y-5 pb-8 sm:pb-6">
           {activeTab === "fechamento" && (
             <>
               {summary.dayGroups.length > 0 &&
@@ -440,23 +440,23 @@ export function CashClosingModal({
                 )}
 
               {/* 4 KPIs Tradicionais Sóbrios */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
                 <button
                   type="button"
                   onClick={() => setPaymentFilter((f) => (f === "PIX" ? "ALL" : "PIX"))}
-                  className={`text-left bg-[#0e0e10] rounded-2xl p-4 border transition-all cursor-pointer ${
+                  className={`text-left bg-[#0e0e10] rounded-2xl p-3 sm:p-4 border transition-all cursor-pointer min-w-0 ${
                     paymentFilter === "PIX"
                       ? "border-emerald-500/50"
                       : "border-white/10 hover:border-white/20"
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-white/50 uppercase tracking-wider block">
+                  <span className="text-[10px] sm:text-[11px] font-bold text-white/50 uppercase tracking-wider block">
                     Pix
                   </span>
-                  <div className="text-xl sm:text-2xl font-extrabold text-white mt-1">
+                  <div className="text-lg sm:text-2xl font-extrabold text-white mt-0.5 sm:mt-1 truncate">
                     {formatBRL(summary.pixTotal)}
                   </div>
-                  <span className="text-[11px] text-white/40 mt-0.5 block">
+                  <span className="text-[10px] sm:text-[11px] text-white/40 mt-0.5 block">
                     {summary.pixCount} {summary.pixCount === 1 ? "venda" : "vendas"}
                   </span>
                 </button>
@@ -464,19 +464,19 @@ export function CashClosingModal({
                 <button
                   type="button"
                   onClick={() => setPaymentFilter((f) => (f === "DINHEIRO" ? "ALL" : "DINHEIRO"))}
-                  className={`text-left bg-[#0e0e10] rounded-2xl p-4 border transition-all cursor-pointer ${
+                  className={`text-left bg-[#0e0e10] rounded-2xl p-3 sm:p-4 border transition-all cursor-pointer min-w-0 ${
                     paymentFilter === "DINHEIRO"
                       ? "border-emerald-500/50"
                       : "border-white/10 hover:border-white/20"
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-white/50 uppercase tracking-wider block">
+                  <span className="text-[10px] sm:text-[11px] font-bold text-white/50 uppercase tracking-wider block">
                     Dinheiro
                   </span>
-                  <div className="text-xl sm:text-2xl font-extrabold text-white mt-1">
+                  <div className="text-lg sm:text-2xl font-extrabold text-white mt-0.5 sm:mt-1 truncate">
                     {formatBRL(summary.dinheiroTotal)}
                   </div>
-                  <span className="text-[11px] text-white/40 mt-0.5 block">
+                  <span className="text-[10px] sm:text-[11px] text-white/40 mt-0.5 block">
                     {summary.dinheiroCount} {summary.dinheiroCount === 1 ? "venda" : "vendas"}
                   </span>
                 </button>
@@ -484,31 +484,31 @@ export function CashClosingModal({
                 <button
                   type="button"
                   onClick={() => setPaymentFilter((f) => (f === "CARTAO" ? "ALL" : "CARTAO"))}
-                  className={`text-left bg-[#0e0e10] rounded-2xl p-4 border transition-all cursor-pointer ${
+                  className={`text-left bg-[#0e0e10] rounded-2xl p-3 sm:p-4 border transition-all cursor-pointer min-w-0 ${
                     paymentFilter === "CARTAO"
                       ? "border-emerald-500/50"
                       : "border-white/10 hover:border-white/20"
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-white/50 uppercase tracking-wider block">
+                  <span className="text-[10px] sm:text-[11px] font-bold text-white/50 uppercase tracking-wider block">
                     Cartão
                   </span>
-                  <div className="text-xl sm:text-2xl font-extrabold text-white mt-1">
+                  <div className="text-lg sm:text-2xl font-extrabold text-white mt-0.5 sm:mt-1 truncate">
                     {formatBRL(summary.cartaoTotal)}
                   </div>
-                  <span className="text-[11px] text-white/40 mt-0.5 block">
+                  <span className="text-[10px] sm:text-[11px] text-white/40 mt-0.5 block">
                     {summary.cartaoCount} {summary.cartaoCount === 1 ? "venda" : "vendas"}
                   </span>
                 </button>
 
-                <div className="bg-[#0e0e10] border border-emerald-500/30 rounded-2xl p-4">
-                  <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
+                <div className="bg-[#0e0e10] border border-emerald-500/30 rounded-2xl p-3 sm:p-4 min-w-0">
+                  <span className="text-[10px] sm:text-[11px] font-bold text-emerald-400 uppercase tracking-wider block truncate">
                     Entrou no Período
                   </span>
-                  <div className="text-xl sm:text-2xl font-black text-emerald-400 mt-1">
+                  <div className="text-lg sm:text-2xl font-black text-emerald-400 mt-0.5 sm:mt-1 truncate">
                     {formatBRL(summary.expectedSalesCashTotal)}
                   </div>
-                  <span className="text-[11px] text-white/45 mt-0.5 block">
+                  <span className="text-[10px] sm:text-[11px] text-white/45 mt-0.5 block truncate">
                     {summary.totalOrdersCount}{" "}
                     {summary.totalOrdersCount === 1 ? "venda" : "vendas"} · {summary.totalPodsSold}{" "}
                     un
@@ -692,16 +692,16 @@ export function CashClosingModal({
               </div>
 
               {/* Conferência & Salvar Fechamento */}
-              <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-4 sm:p-5 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs">
+              <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-3.5 sm:p-5 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="grid grid-cols-2 sm:flex items-center gap-2 text-[11px] sm:text-xs w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => {
                         setCompareMode("CAIXA_TOTAL");
                         setFormError(null);
                       }}
-                      className={`px-3 py-1.5 rounded-xl font-bold transition-colors cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl font-bold transition-colors cursor-pointer text-center truncate ${
                         compareMode === "CAIXA_TOTAL"
                           ? "bg-white text-black"
                           : "bg-black/40 text-white/55 hover:text-white border border-white/10"
@@ -715,7 +715,7 @@ export function CashClosingModal({
                         setCompareMode("MOVIMENTO_DIA");
                         setFormError(null);
                       }}
-                      className={`px-3 py-1.5 rounded-xl font-bold transition-colors cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl font-bold transition-colors cursor-pointer text-center truncate ${
                         compareMode === "MOVIMENTO_DIA"
                           ? "bg-white text-black"
                           : "bg-black/40 text-white/55 hover:text-white border border-white/10"
@@ -728,7 +728,7 @@ export function CashClosingModal({
                   <button
                     type="button"
                     onClick={handleFillExact}
-                    className="text-xs font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    className="w-full sm:w-auto text-center py-2 sm:py-0 px-3 sm:px-0 rounded-xl bg-emerald-500/10 sm:bg-transparent border border-emerald-500/25 sm:border-0 text-xs font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer active:scale-[0.99] transition-all"
                   >
                     Bateu exato ({formatBRL(referenceExpected)})
                   </button>
@@ -745,7 +745,7 @@ export function CashClosingModal({
                       value={countedTotalInput}
                       onChange={(e) => setCountedTotalInput(e.target.value)}
                       placeholder={referenceExpected.toFixed(2).replace(".", ",")}
-                      className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white placeholder:text-white/25 focus:outline-none focus:border-emerald-500/50"
+                      className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-bold text-white placeholder:text-white/25 focus:outline-none focus:border-emerald-500/50"
                     />
                   </div>
 
@@ -758,7 +758,7 @@ export function CashClosingModal({
                       value={notesInput}
                       onChange={(e) => setNotesInput(e.target.value)}
                       placeholder="Motivo da quebra, sobra ou anotação..."
-                      className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-white/25 focus:outline-none focus:border-emerald-500/50"
+                      className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-base sm:text-xs text-white placeholder:text-white/25 focus:outline-none focus:border-emerald-500/50"
                     />
                   </div>
 
@@ -767,7 +767,7 @@ export function CashClosingModal({
                       type="button"
                       disabled={isSaving || countedCashTotal === null}
                       onClick={handleRegisterClosing}
-                      className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed text-black transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                      className="w-full min-h-[46px] sm:min-h-0 py-2.5 px-4 rounded-xl text-sm sm:text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed text-black transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-1.5"
                     >
                       {isSaving ? (
                         <Loader2 className="size-4 animate-spin" />

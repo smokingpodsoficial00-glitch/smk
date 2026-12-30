@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   DollarSign,
   TrendingUp,
@@ -60,6 +60,8 @@ import {
   deleteStockRepurchaseWithStockRollback,
 } from "@/lib/stockRepurchases";
 import { createPartnerTransaction } from "@/lib/partners";
+import type { CashClosingRecord } from "@/lib/cashClosing";
+import { CashClosingHistoryTab } from "./CashClosingHistoryTab";
 
 function generateSmoothPath(pts: { x: number; y: number }[]): string {
   const n = pts.length;
@@ -209,6 +211,13 @@ export interface MobileFinanceViewProps {
   onRefresh: () => void;
   onOpenNationalModal: () => void;
   onOpenCashClosingModal?: () => void;
+  cashClosings?: CashClosingRecord[];
+  loadingCashClosings?: boolean;
+  onCashClosingsChanged?: (records: CashClosingRecord[]) => void;
+  requestedTabSignal?: {
+    tab: "resumo" | "fechamentos" | "metas" | "caixa" | "evolucao" | "historico";
+    ts: number;
+  } | null;
   nationalOrdersCount?: number;
   persistedProductCosts: Record<string, number>;
   allValidOrders: any[];
@@ -264,6 +273,10 @@ function MobileFinanceViewComponent({
   onRefresh,
   onOpenNationalModal,
   onOpenCashClosingModal,
+  cashClosings = [],
+  loadingCashClosings = false,
+  onCashClosingsChanged,
+  requestedTabSignal,
   nationalOrdersCount = 0,
   persistedProductCosts,
   allValidOrders,
@@ -287,7 +300,16 @@ function MobileFinanceViewComponent({
   onOpenRegisterStock,
 }: MobileFinanceViewProps) {
   // Aba ativa principal
-  const [activeTab, setActiveTab] = useState<"resumo" | "metas" | "caixa" | "evolucao" | "historico">("resumo");
+  const [activeTab, setActiveTab] = useState<
+    "resumo" | "fechamentos" | "metas" | "caixa" | "evolucao" | "historico"
+  >("resumo");
+
+  useEffect(() => {
+    if (requestedTabSignal?.tab) {
+      setActiveTab(requestedTabSignal.tab);
+      setTouchedPointIdx(null);
+    }
+  }, [requestedTabSignal]);
 
   // Sub-abas de Evolução e Histórico
   const [evolutionMode, setEvolutionMode] = useState<"diario" | "anual">("diario");
@@ -748,59 +770,55 @@ function MobileFinanceViewComponent({
 
   return (
     <div className="flex flex-col h-full w-full bg-[#070709] overflow-hidden text-white select-none">
-      {/* ━━━ 1. CABEÇALHO MOBILE ENXUTO ━━━ */}
-      <header className="px-4 pt-3 pb-2.5 border-b border-white/10 shrink-0 bg-[#070709] z-20">
-        <div className="flex items-center justify-between">
-          <div className="min-w-0">
-            <h1 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
-              <Sparkles className="size-5 text-emerald-400 shrink-0" />
-              <span>Financeiro</span>
-            </h1>
-            <p className="text-[11px] text-white/50 font-medium truncate">
+      {/* ━━━ 1. CABEÇALHO MOBILE ENXUTO (SEM SOBREPOSIÇÃO) ━━━ */}
+      <header className="px-4 pt-2.5 pb-2.5 border-b border-white/10 shrink-0 bg-[#070709] z-20 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="size-4 text-emerald-400 shrink-0" />
+            <span className="text-xs font-bold text-white/90 truncate">
               Ciclo {currentCycle.startDateStr.slice(0, 5)} → {currentCycle.endDateStr.slice(0, 5)}
-            </p>
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {/* Botão Fechamento de Caixa */}
-            {onOpenCashClosingModal && (
-              <button
-                type="button"
-                onClick={onOpenCashClosingModal}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition-all active:scale-95 cursor-pointer"
-                title="Fechamento de Caixa Diário"
-              >
-                <ClipboardCheck className="size-3.5" />
-                <span>Fechar</span>
-              </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="size-8 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+            title="Atualizar Financeiro"
+          >
+            <RefreshCw className={`size-3.5 ${loading ? "animate-spin text-emerald-400" : ""}`} />
+          </button>
+        </div>
+
+        <div className={`grid gap-2 ${onOpenCashClosingModal ? "grid-cols-2" : "grid-cols-1"}`}>
+          {/* Botão Fechamento de Caixa */}
+          {onOpenCashClosingModal && (
+            <button
+              type="button"
+              onClick={onOpenCashClosingModal}
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition-all active:scale-95 cursor-pointer"
+              title="Fechamento de Caixa Diário"
+            >
+              <ClipboardCheck className="size-3.5 shrink-0" />
+              <span className="truncate">Fechar Caixa</span>
+            </button>
+          )}
+
+          {/* Botão Vendas Nacionais */}
+          <button
+            type="button"
+            onClick={onOpenNationalModal}
+            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 transition-all active:scale-95 cursor-pointer"
+            title="Envios Nacionais"
+          >
+            <Globe className="size-3.5 shrink-0" />
+            <span className="truncate">Nacional</span>
+            {nationalOrdersCount > 0 && (
+              <span className="bg-amber-400 text-black text-[10px] font-black px-1.5 py-0.2 rounded-full shrink-0">
+                {nationalOrdersCount}
+              </span>
             )}
-
-            {/* Botão Vendas Nacionais */}
-            <button
-              type="button"
-              onClick={onOpenNationalModal}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 transition-all active:scale-95 cursor-pointer"
-              title="Envios Nacionais"
-            >
-              <Globe className="size-3.5" />
-              <span>Nacional</span>
-              {nationalOrdersCount > 0 && (
-                <span className="bg-amber-400 text-black text-[9px] font-black px-1.5 py-0.2 rounded-full">
-                  {nationalOrdersCount}
-                </span>
-              )}
-            </button>
-
-            {/* Botão Atualizar */}
-            <button
-              type="button"
-              onClick={onRefresh}
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 transition-all active:scale-95 cursor-pointer"
-              title="Atualizar Financeiro"
-            >
-              <RefreshCw className={`size-4 ${loading ? "animate-spin text-emerald-400" : ""}`} />
-            </button>
-          </div>
+          </button>
         </div>
       </header>
 
@@ -808,6 +826,11 @@ function MobileFinanceViewComponent({
       <div className="px-4 py-2 border-b border-white/5 bg-[#0a0a0c] shrink-0 overflow-x-auto no-scrollbar flex items-center gap-2 z-10">
         {[
           { id: "resumo", label: "Resumo", icon: <DollarSign className="size-3.5" /> },
+          {
+            id: "fechamentos",
+            label: cashClosings.length > 0 ? `Fechamentos (${cashClosings.length})` : "Fechamentos",
+            icon: <ClipboardCheck className="size-3.5" />,
+          },
           { id: "metas", label: "Metas", icon: <Target className="size-3.5" /> },
           { id: "caixa", label: "Caixa Real", icon: <Wallet className="size-3.5" /> },
           { id: "evolucao", label: "Evolução", icon: <TrendingUp className="size-3.5" /> },
@@ -2071,6 +2094,22 @@ function MobileFinanceViewComponent({
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* ABA: FECHAMENTOS DE CAIXA                                          */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {activeTab === "fechamentos" && (
+          <div className="space-y-4">
+            <CashClosingHistoryTab
+              companyId={company?.id}
+              closings={cashClosings}
+              loading={loadingCashClosings}
+              orders={allValidOrders}
+              onClosingsChanged={(recs) => onCashClosingsChanged?.(recs)}
+              onOpenNewClosing={() => onOpenCashClosingModal?.()}
+            />
           </div>
         )}
       </main>

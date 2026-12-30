@@ -175,39 +175,39 @@ export function CashClosingHistoryTab({
         )}
 
         {/* 4 KPIs daquele fechamento */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-5">
-            <span className="text-[11px] font-bold text-white/50 uppercase tracking-wider block">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+          <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-3.5 sm:p-5 min-w-0">
+            <span className="text-[10px] sm:text-[11px] font-bold text-white/50 uppercase tracking-wider block">
               Pix
             </span>
-            <div className="text-2xl font-extrabold text-white mt-1">
+            <div className="text-lg sm:text-2xl font-extrabold text-white mt-0.5 sm:mt-1 truncate">
               {formatBRL(selectedRecord.pixTotal)}
             </div>
           </div>
 
-          <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-5">
-            <span className="text-[11px] font-bold text-white/50 uppercase tracking-wider block">
+          <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-3.5 sm:p-5 min-w-0">
+            <span className="text-[10px] sm:text-[11px] font-bold text-white/50 uppercase tracking-wider block">
               Dinheiro
             </span>
-            <div className="text-2xl font-extrabold text-white mt-1">
+            <div className="text-lg sm:text-2xl font-extrabold text-white mt-0.5 sm:mt-1 truncate">
               {formatBRL(selectedRecord.dinheiroTotal)}
             </div>
           </div>
 
-          <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-5">
-            <span className="text-[11px] font-bold text-white/50 uppercase tracking-wider block">
+          <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-3.5 sm:p-5 min-w-0">
+            <span className="text-[10px] sm:text-[11px] font-bold text-white/50 uppercase tracking-wider block">
               Cartão
             </span>
-            <div className="text-2xl font-extrabold text-white mt-1">
+            <div className="text-lg sm:text-2xl font-extrabold text-white mt-0.5 sm:mt-1 truncate">
               {formatBRL(selectedRecord.cartaoTotal)}
             </div>
           </div>
 
-          <div className="bg-[#0e0e10] border border-emerald-500/30 rounded-2xl p-5">
-            <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
+          <div className="bg-[#0e0e10] border border-emerald-500/30 rounded-2xl p-3.5 sm:p-5 min-w-0">
+            <span className="text-[10px] sm:text-[11px] font-bold text-emerald-400 uppercase tracking-wider block truncate">
               Entrou no Período
             </span>
-            <div className="text-2xl font-black text-emerald-400 mt-1">
+            <div className="text-lg sm:text-2xl font-black text-emerald-400 mt-0.5 sm:mt-1 truncate">
               {formatBRL(selectedRecord.expectedDayCash)}
             </div>
             <span className="text-[11px] text-white/45 mt-0.5 block">
@@ -372,7 +372,7 @@ export function CashClosingHistoryTab({
         <button
           type="button"
           onClick={onOpenNewClosing}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 text-black transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 text-black transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
         >
           <Plus className="size-4 stroke-[2.5]" />
           <span>Fazer Fechamento</span>
@@ -380,41 +380,41 @@ export function CashClosingHistoryTab({
       </div>
 
       {/* 4 KPIs Consolidados */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-5">
-          <span className="text-[11px] font-bold text-white/50 uppercase tracking-wider block">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-3.5 sm:p-5 min-w-0">
+          <span className="text-[10px] sm:text-[11px] font-bold text-white/50 uppercase tracking-wider block">
             Fechamentos
           </span>
-          <div className="text-2xl font-black text-white mt-1">{stats.total}</div>
-          <span className="text-[11px] text-white/40 mt-0.5 block">Registros salvos</span>
+          <div className="text-lg sm:text-2xl font-black text-white mt-0.5 sm:mt-1">{stats.total}</div>
+          <span className="text-[10px] sm:text-[11px] text-white/40 mt-0.5 block">Registros salvos</span>
         </div>
 
-        <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-5">
-          <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
+        <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-3.5 sm:p-5 min-w-0">
+          <span className="text-[10px] sm:text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
             Dias Batidos
           </span>
-          <div className="text-2xl font-black text-emerald-400 mt-1">{stats.batidos}</div>
-          <span className="text-[11px] text-white/40 mt-0.5 block">Caixa 100% em ordem</span>
+          <div className="text-lg sm:text-2xl font-black text-emerald-400 mt-0.5 sm:mt-1">{stats.batidos}</div>
+          <span className="text-[10px] sm:text-[11px] text-white/40 mt-0.5 block">Caixa 100% em ordem</span>
         </div>
 
-        <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-5">
-          <span className="text-[11px] font-bold text-rose-400 uppercase tracking-wider block">
+        <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-3.5 sm:p-5 min-w-0">
+          <span className="text-[10px] sm:text-[11px] font-bold text-rose-400 uppercase tracking-wider block truncate">
             Quebra Acumulada
           </span>
-          <div className="text-2xl font-black text-rose-400 mt-1">
+          <div className="text-lg sm:text-2xl font-black text-rose-400 mt-0.5 sm:mt-1 truncate">
             -{formatBRL(stats.totalQuebra)}
           </div>
-          <span className="text-[11px] text-white/40 mt-0.5 block">Faltas registradas</span>
+          <span className="text-[10px] sm:text-[11px] text-white/40 mt-0.5 block">Faltas registradas</span>
         </div>
 
-        <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-5">
-          <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider block">
+        <div className="bg-[#0e0e10] border border-white/10 rounded-2xl p-3.5 sm:p-5 min-w-0">
+          <span className="text-[10px] sm:text-[11px] font-bold text-amber-300 uppercase tracking-wider block truncate">
             Sobra Acumulada
           </span>
-          <div className="text-2xl font-black text-amber-300 mt-1">
+          <div className="text-lg sm:text-2xl font-black text-amber-300 mt-0.5 sm:mt-1 truncate">
             +{formatBRL(stats.totalSobra)}
           </div>
-          <span className="text-[11px] text-white/40 mt-0.5 block">Valores a mais</span>
+          <span className="text-[10px] sm:text-[11px] text-white/40 mt-0.5 block">Valores a mais</span>
         </div>
       </div>
 

@@ -840,7 +840,7 @@ export function MobileManualSaleFlow({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0d0d0f] text-white flex flex-col h-[100dvh] w-full overflow-hidden select-none animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[60] bg-[#0d0d0f] text-white flex flex-col h-[100dvh] w-full overflow-hidden select-none animate-in fade-in duration-200">
       {/* ========================================================
           CABEÇALHO FIXO FULLSCREEN MOBILE COM ETAPAS
          ======================================================== */}

@@ -1256,6 +1256,10 @@ export default function FinanceDashboard({
   const [isCashClosingSaleModalOpen, setIsCashClosingSaleModalOpen] = useState(false);
   const [cashClosings, setCashClosings] = useState<CashClosingRecord[]>([]);
   const [loadingCashClosings, setLoadingCashClosings] = useState(false);
+  const [mobileRequestedTab, setMobileRequestedTab] = useState<{
+    tab: "resumo" | "fechamentos" | "metas" | "caixa" | "evolucao" | "historico";
+    ts: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!company?.id) return;
@@ -2821,6 +2825,10 @@ export default function FinanceDashboard({
           onRefresh={() => fetchFinanceData(false)}
           onOpenNationalModal={() => setIsNationalModalOpen(true)}
           onOpenCashClosingModal={() => setIsCashClosingModalOpen(true)}
+          cashClosings={cashClosings}
+          loadingCashClosings={loadingCashClosings}
+          onCashClosingsChanged={setCashClosings}
+          requestedTabSignal={mobileRequestedTab}
           nationalOrdersCount={nationalOrdersCount}
           persistedProductCosts={persistedProductCosts}
           allValidOrders={allValidOrders}
@@ -6242,9 +6250,10 @@ export default function FinanceDashboard({
           onOpenNewClosing={() => setIsCashClosingModalOpen(true)}
         />
       )}
+      </div>
 
-
-{/* ━━━ MODAL: NOVO LANÇAMENTO (APORTE / RETIRADA / PRÓ-LABORE / CUSTO) ━━━ */}
+      {/* ━━━ MODAIS COMPARTILHADOS (MOBILE + COMPUTADOR) ━━━ */}
+      {/* ━━━ MODAL: NOVO LANÇAMENTO (APORTE / RETIRADA / PRÓ-LABORE / CUSTO) ━━━ */}
       {isNewTxModalOpen && (
         <NewTransactionModal
           isOpen={isNewTxModalOpen}
@@ -6615,7 +6624,10 @@ export default function FinanceDashboard({
         initialClosings={cashClosings}
         onClosingsChanged={setCashClosings}
         onOpenRegisterSale={() => setIsCashClosingSaleModalOpen(true)}
-        onOpenHistoryTab={() => setMainTab("fechamentos")}
+        onOpenHistoryTab={() => {
+          setMainTab("fechamentos");
+          setMobileRequestedTab({ tab: "fechamentos", ts: Date.now() });
+        }}
       />
 
       {/* Modal de Registro de Venda Rápida direto do Fechamento de Caixa */}
@@ -6693,7 +6705,6 @@ export default function FinanceDashboard({
           fetchFinanceData(false, true);
         }}
       />
-      </div>
     </>
   );
 }
