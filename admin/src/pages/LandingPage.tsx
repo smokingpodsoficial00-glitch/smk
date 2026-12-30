@@ -28,9 +28,7 @@ import {
   AlertCircle,
   RefreshCw,
   SlidersHorizontal,
-  Monitor,
-  Menu,
-  X
+  Monitor
 } from 'lucide-react';
 
 function InstagramIcon({ className = "size-5" }: { className?: string }) {
@@ -85,7 +83,6 @@ export function LandingPage() {
 
   // FAQ Accordion State
   const [openFaq, setOpenFaq] = useState<number | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const toggleFaq = (idx: number) => {
     setOpenFaq(openFaq === idx ? null : idx);
@@ -103,62 +100,29 @@ export function LandingPage() {
       <div className="absolute top-[4400px] left-1/3 -translate-x-1/2 w-[700px] h-[700px] bg-white/[0.02] blur-[220px] rounded-full pointer-events-none" />
 
       {/* ==================================================================== */}
-      {/* 1. HEADER / NAVBAR RESPONSIVA                                        */}
+      {/* 1. HEADER / NAVBAR MINIMALISTA                                       */}
       {/* ==================================================================== */}
       <div className="sticky top-0 z-50 w-full backdrop-blur-xl bg-[#050505]/95 border-b border-[#161616]">
-        {/* Main Navbar */}
         <header className="w-full">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-4">
             
-            {/* Logo Brand */}
+            {/* Logo Oficial SMK */}
             <a href="#topo" className="flex items-center gap-2.5 sm:gap-3 shrink-0 group">
-              <div className="size-9 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-white shadow-[0_0_20px_rgba(255,255,255,0.2)] group-hover:scale-105 transition-transform shrink-0">
-                <Zap className="size-4 fill-white" />
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="font-extrabold text-base sm:text-lg tracking-tight text-white whitespace-nowrap">
-                  SMK System
-                </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 border border-white/20 text-white font-semibold whitespace-nowrap hidden sm:inline-flex">
-                  SaaS Pro
-                </span>
-              </div>
+              <img
+                src="/icon-192.png"
+                alt="SMK System"
+                className="size-9 rounded-xl object-cover border border-white/15 shadow-[0_0_20px_rgba(255,255,255,0.15)] group-hover:scale-105 transition-transform shrink-0"
+              />
+              <span className="font-extrabold text-base sm:text-lg tracking-tight text-white whitespace-nowrap">
+                SMK System
+              </span>
             </a>
 
-            {/* Nav Links (Desktop) */}
-            <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5 2xl:gap-6 text-xs font-medium text-white/60">
-              <a href="#dores" className="hidden 2xl:inline-block hover:text-white transition-colors whitespace-nowrap shrink-0">
-                O Caos
-              </a>
-              <a href="#catalogo" className="text-white hover:text-white transition-colors font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                <span>Catálogo na Bio</span>
-                <span className="size-1.5 rounded-full bg-white animate-ping" />
-              </a>
-              <a href="#kanban" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-                Kanban & Despacho
-              </a>
-              <a href="#recompra" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-                CRM & Recompra
-              </a>
-              <a href="#estoque" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-                Estoque Parado
-              </a>
-              <a href="#socios" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-                Sócios
-              </a>
-              <a href="#case" className="hidden 2xl:inline-block hover:text-white transition-colors whitespace-nowrap shrink-0">
-                Case Real
-              </a>
-              <a href="#planos" className="hover:text-white transition-colors font-bold text-white whitespace-nowrap shrink-0">
-                Planos
-              </a>
-            </nav>
-
-            {/* Action Buttons */}
+            {/* Action Buttons: Apenas Entrar e Garantir Acesso */}
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <Link 
                 to="/login" 
-                className="text-xs font-bold text-white/70 hover:text-white px-3 py-2 rounded-lg hover:bg-white/5 transition-colors hidden sm:inline-flex whitespace-nowrap"
+                className="text-xs font-bold text-white/75 hover:text-white px-3 py-2 rounded-lg hover:bg-white/5 transition-colors inline-flex items-center whitespace-nowrap"
               >
                 Entrar
               </Link>
@@ -169,101 +133,9 @@ export function LandingPage() {
                 <span>Garantir Acesso</span>
                 <ArrowRight className="size-3.5" />
               </Link>
-
-              {/* Mobile Hamburger Button */}
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="lg:hidden p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-                aria-label="Abrir Menu de Navegação"
-              >
-                {mobileMenuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
-              </button>
             </div>
 
           </div>
-
-          {/* Mobile Menu Dropdown */}
-          {mobileMenuOpen && (
-            <div className="lg:hidden border-t border-white/10 bg-[#070707]/95 px-4 py-4 space-y-3 shadow-2xl backdrop-blur-2xl animate-in slide-in-from-top-2 duration-200">
-              <div className="grid grid-cols-2 gap-2 text-xs font-medium">
-                <a 
-                  href="#dores" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition-colors flex items-center gap-2"
-                >
-                  <span>⚡</span>
-                  <span>O Caos</span>
-                </a>
-                <a 
-                  href="#catalogo" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2.5 rounded-xl bg-white/10 border border-white/10 text-white font-bold transition-colors flex items-center gap-2"
-                >
-                  <span className="size-2 rounded-full bg-emerald-400" />
-                  <span>Catálogo na Bio</span>
-                </a>
-                <a 
-                  href="#kanban" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition-colors flex items-center gap-2"
-                >
-                  <span>📦</span>
-                  <span>Kanban & Despacho</span>
-                </a>
-                <a 
-                  href="#recompra" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition-colors flex items-center gap-2"
-                >
-                  <span>🔄</span>
-                  <span>CRM & Recompra</span>
-                </a>
-                <a 
-                  href="#estoque" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition-colors flex items-center gap-2"
-                >
-                  <span>🏷️</span>
-                  <span>Estoque Parado</span>
-                </a>
-                <a 
-                  href="#socios" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition-colors flex items-center gap-2"
-                >
-                  <span>🤝</span>
-                  <span>Sócios</span>
-                </a>
-                <a 
-                  href="#case" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition-colors flex items-center gap-2"
-                >
-                  <span>🏆</span>
-                  <span>Case Real</span>
-                </a>
-                <Link 
-                  to="/checkout?plano=combo" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2.5 rounded-xl bg-white text-black font-extrabold transition-all flex items-center justify-between"
-                >
-                  <span>Garantir Acesso</span>
-                  <ArrowRight className="size-3.5" />
-                </Link>
-              </div>
-
-              <div className="pt-2 border-t border-white/10 text-xs font-bold">
-                <Link 
-                  to="/login" 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full block py-2.5 text-center rounded-xl bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-colors"
-                >
-                  Fazer Login no Meu Painel →
-                </Link>
-              </div>
-            </div>
-          )}
         </header>
       </div>
 
@@ -1286,10 +1158,12 @@ export function LandingPage() {
 
         <div className="max-w-7xl mx-auto pt-8 border-t border-[#141414] flex flex-col sm:flex-row items-center justify-between text-xs text-white/40 gap-4">
           <div className="flex items-center gap-2 font-bold text-white/80">
-            <div className="size-6 rounded-lg bg-white/10 flex items-center justify-center">
-              <Zap className="size-3 fill-white text-white" />
-            </div>
-            <span>SMK System SaaS Pro</span>
+            <img
+              src="/icon-192.png"
+              alt="SMK System"
+              className="size-6 rounded-lg object-cover border border-white/15"
+            />
+            <span>SMK System</span>
           </div>
           <div>
             © 2026 SMK System. Todos os direitos reservados.
