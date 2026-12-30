@@ -6,11 +6,11 @@ import { CartSheet } from "@/components/CartSheet";
 import { FlavorSheet } from "@/components/FlavorSheet";
 import { CartProvider } from "@/lib/cart";
 import type { SortOption } from "@/components/SortDropdown";
-import { fetchProductsFromSupabase, getInitialCachedModelImages, getModelImageKey, resolveCatalogCompanyId, type Product, type PodModel } from "@/lib/products";
+import { fetchProductsFromSupabase, getInitialCachedModelImages, getModelImageKey, resolveCatalogCompanyId, isCatalogSuspended, type Product, type PodModel } from "@/lib/products";
 import { fetchCategories, fetchProductCategoryMappings, saveLocalCategoryMappings, LIVE_CATALOG_CHANNEL, DEFAULT_CATEGORIES, type Category } from "@/lib/categories";
 import { useStoreConfig, fetchConfig, applyInstantConfigPatch } from "@/lib/useStoreConfig";
 import { supabase } from "@/lib/supabase";
-import { Loader2, Star } from "lucide-react";
+import { Loader2, Star, Store } from "lucide-react";
 
 // Lazy loading sob demanda da página Hub
 const HubPage = lazy(() => import("@/components/HubPage").then(m => ({ default: m.HubPage })));
@@ -91,6 +91,7 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
   const [sortBy, setSortBy] = useState<SortOption>("default");
 
   const [loading, setLoading] = useState(true);
+  const [catalogSuspended, setCatalogSuspended] = useState(false);
   const [query, setQuery] = useState("");
   const [brand, setBrand] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
@@ -109,11 +110,15 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
     }
 
     activeCompanyIdRef.current = companyId;
+    const suspended = isCatalogSuspended();
+    setCatalogSuspended(suspended);
 
     if (!companyId) {
-      try {
-        await fetchConfig();
-      } catch {}
+      if (!suspended) {
+        try {
+          await fetchConfig();
+        } catch {}
+      }
       setProductList([]);
       setCategories([]);
       setCategoryMappings({});
@@ -166,6 +171,7 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
     try {
       const companyId = await resolveCatalogCompanyId();
       activeCompanyIdRef.current = companyId;
+      setCatalogSuspended(isCatalogSuspended());
       if (!companyId) {
         setProductList([]);
         setCategories([]);
@@ -601,6 +607,26 @@ function Menu({ onBackToHub }: { onBackToHub: () => void }) {
 
     return groups;
   }, [mainCatalogModels, isOnlyMaisVendidosMode, brand, query]);
+
+  if (!loading && catalogSuspended) {
+    return (
+      <div className="min-h-screen bg-[#070709] text-white flex flex-col items-center justify-center p-6 text-center">
+        <div className="max-w-sm w-full bg-[#111114] border border-white/10 rounded-3xl p-8 space-y-4 shadow-2xl">
+          <div className="mx-auto size-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-white/60">
+            <Store className="size-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-bold text-white tracking-tight">
+              Vitrine temporariamente indisponível
+            </h1>
+            <p className="text-xs text-white/55 leading-relaxed">
+              Este catálogo está pausado no momento. Tente novamente mais tarde ou fale diretamente com o estabelecimento.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen pb-safe">

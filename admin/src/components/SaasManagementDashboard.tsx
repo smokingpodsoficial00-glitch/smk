@@ -6,6 +6,8 @@ import {
   resolveCompanyPlan,
   formatPlanBRL,
   getAsaasUrlForPlan,
+  evaluateSubscriptionStatus,
+  formatIsoDateBR,
   OFFICIAL_PIX_KEY,
   OFFICIAL_PIX_NAME,
   type SmkPlanId,
@@ -52,6 +54,8 @@ interface CompanyData {
   template_type?: string;
   onboarding_done?: boolean;
   is_active?: boolean;
+  plan_expires_at?: string | null;
+  billing_status?: string | null;
   manager_name?: string;
   created_at?: string;
   payment_gateway?: any;
@@ -111,6 +115,9 @@ export function SaasManagementDashboard() {
   const [storeStats, setStoreStats] = useState<StoreStats | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [updatingPlanId, setUpdatingPlanId] = useState<SmkPlanId | null>(null);
+  const [expiryDateInput, setExpiryDateInput] = useState<string>('');
+  const [savingExpiry, setSavingExpiry] = useState(false);
+  const [expiryFeedback, setExpiryFeedback] = useState<string | null>(null);
 
   // Modal Gerador de Link de Ativação Único (Token no Banco)
   const [showPixLinkModal, setShowPixLinkModal] = useState(false);
@@ -357,9 +364,98 @@ export function SaasManagementDashboard() {
     }
   };
 
+  // Renovação rápida (+30 dias) e edição manual de vencimento da loja
+  const handleRenew30Days = async (targetCompany: CompanyData) => {
+    if (isOfficialStore(targetCompany)) return;
+    setSavingExpiry(true);
+    setExpiryFeedback(null);
+    try {
+      const nowMs = Date.now();
+      const currentExpMs = targetCompany.plan_expires_at ? new Date(targetCompany.plan_expires_at).getTime() : NaN;
+      const baseMs = !Number.isNaN(currentExpMs) && currentExpMs > nowMs ? currentExpMs : nowMs;
+      const newExpiry = new Date(baseMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+      const { error } = await supabase
+        .from('companies')
+        .update({
+          plan_expires_at: newExpiry,
+          billing_status: 'active',
+          is_active: true,
+        })
+        .eq('id', targetCompany.id);
+
+      if (error) {
+        if (error.message?.includes('plan_expires_at') || error.code === 'PGRST204') {
+          setExpiryFeedback('Coluna plan_expires_at ainda não existe no Supabase. Rode a migration 014 no SQL Editor.');
+        } else {
+          setExpiryFeedback('Erro ao renovar assinatura: ' + error.message);
+        }
+        return;
+      }
+
+      const updatedCompany: CompanyData = {
+        ...targetCompany,
+        plan_expires_at: newExpiry,
+        billing_status: 'active',
+        is_active: true,
+      };
+      setCompanies((prev) => prev.map((c) => (c.id === targetCompany.id ? updatedCompany : c)));
+      setSelectedCompanyDetails(updatedCompany);
+      setExpiryDateInput(newExpiry.slice(0, 10));
+      setExpiryFeedback(`Renovado! Novo vencimento: ${formatIsoDateBR(newExpiry)}`);
+    } catch (err: any) {
+      setExpiryFeedback('Erro inesperado ao renovar: ' + (err?.message || 'desconhecido'));
+    } finally {
+      setSavingExpiry(false);
+    }
+  };
+
+  const handleSaveManualExpiry = async (targetCompany: CompanyData) => {
+    if (isOfficialStore(targetCompany)) return;
+    setSavingExpiry(true);
+    setExpiryFeedback(null);
+    try {
+      const newExpiry = expiryDateInput.trim()
+        ? `${expiryDateInput.trim()}T23:59:59-03:00`
+        : null;
+
+      const { error } = await supabase
+        .from('companies')
+        .update({
+          plan_expires_at: newExpiry,
+          billing_status: 'active',
+        })
+        .eq('id', targetCompany.id);
+
+      if (error) {
+        if (error.message?.includes('plan_expires_at') || error.code === 'PGRST204') {
+          setExpiryFeedback('Coluna plan_expires_at ainda não existe no Supabase. Rode a migration 014 no SQL Editor.');
+        } else {
+          setExpiryFeedback('Erro ao salvar vencimento: ' + error.message);
+        }
+        return;
+      }
+
+      const updatedCompany: CompanyData = {
+        ...targetCompany,
+        plan_expires_at: newExpiry,
+        billing_status: 'active',
+      };
+      setCompanies((prev) => prev.map((c) => (c.id === targetCompany.id ? updatedCompany : c)));
+      setSelectedCompanyDetails(updatedCompany);
+      setExpiryFeedback(newExpiry ? `Vencimento salvo para ${formatIsoDateBR(newExpiry)}` : 'Vencimento removido (sem expiração automática).');
+    } catch (err: any) {
+      setExpiryFeedback('Erro inesperado: ' + (err?.message || 'desconhecido'));
+    } finally {
+      setSavingExpiry(false);
+    }
+  };
+
   // Abrir detalhes de uma loja específica
   const handleOpenDetails = async (company: CompanyData) => {
     setSelectedCompanyDetails(company);
+    setExpiryDateInput(company.plan_expires_at ? company.plan_expires_at.slice(0, 10) : '');
+    setExpiryFeedback(null);
     setLoadingStats(true);
     try {
       const { count: prodCount } = await supabase
@@ -771,7 +867,7 @@ export function SaasManagementDashboard() {
                 <th className="px-5 py-3.5">Empresa / Loja</th>
                 <th className="px-5 py-3.5">Contato do Gestor</th>
                 <th className="px-5 py-3.5">Plano</th>
-                <th className="px-5 py-3.5">Cadastro</th>
+                <th className="px-5 py-3.5">Cadastro / Vencimento</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5">Pedidos da Loja</th>
                 <th className="px-5 py-3.5 text-right">Ações Soberanas</th>
@@ -780,18 +876,26 @@ export function SaasManagementDashboard() {
             <tbody className="divide-y divide-white/5 text-white/80">
               {filteredCompanies.map((c) => {
                 const isMasterStore = isOfficialStore(c);
-                const isBlocked = c.is_active === false;
+                const subStatus = evaluateSubscriptionStatus(c, isMasterStore);
+                const isBlocked = c.is_active === false || subStatus.isSuspended;
                 const cleanPhone = (c.phone || '').replace(/\D/g, '');
                 const createdDate = c.created_at ? new Date(c.created_at).toLocaleDateString('pt-BR') : 'N/A';
+                const expiryDateFormatted = formatIsoDateBR(c.plan_expires_at);
                 const storeOrdersCount = ordersByCompany[c.id] || 0;
                 const compPlan: SmkPlanId = resolveCompanyPlan(c);
                 const compPlanInfo = SMK_PLANS[compPlan];
                 const planName = isMasterStore ? 'Matriz Oficial' : compPlanInfo.shortName;
                 const renewalAsaasUrl = getAsaasUrlForPlan(compPlan);
                 const checkoutRenewalUrl = `https://smk-system.vercel.app/checkout?plano=${compPlan}`;
+                const cleanStoreSlug = (c.name || '')
+                  .normalize('NFD')
+                  .replace(/[\u0300-\u036f]/g, '')
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, '-')
+                  .replace(/(^-|-$)+/g, '');
                 const catalogPreviewUrl = isMasterStore
                   ? 'https://smoking-pods-catalogo.vercel.app/'
-                  : `${saasCatalogBase}/?loja=${c.name.toLowerCase().replace(/\s+/g, '-')}`;
+                  : `${saasCatalogBase}/?loja=${cleanStoreSlug}`;
 
                 const renewalWhatsAppText = `Olá ${c.manager_name || c.name}! Identificamos que a assinatura do seu plano *${compPlanInfo.name}* no *SMK System* está suspensa.\n\n` +
                   `Para regularizar seu acesso imediato:\n` +
@@ -894,20 +998,54 @@ export function SaasManagementDashboard() {
                       </div>
                     </td>
 
-                    {/* Data de Cadastro */}
+                    {/* Data de Cadastro & Vencimento */}
                     <td className="px-5 py-4 font-mono text-[11px] text-white/60">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="size-3 text-white/30" />
-                        <span>{createdDate}</span>
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center gap-1.5">
+                          <Calendar className="size-3 text-white/30" />
+                          <span>{createdDate}</span>
+                        </div>
+                        {isMasterStore ? (
+                          <span className="text-[10px] text-amber-300/80">Isenta (Matriz)</span>
+                        ) : expiryDateFormatted ? (
+                          <span className={`text-[10px] font-semibold ${
+                            subStatus.isSuspended
+                              ? 'text-red-400'
+                              : subStatus.phase === 'grace_period'
+                                ? 'text-orange-400'
+                                : subStatus.phase === 'expiring_soon'
+                                  ? 'text-amber-300'
+                                  : 'text-emerald-400/80'
+                          }`}>
+                            Vence: {expiryDateFormatted}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-white/35">Sem vencimento</span>
+                        )}
                       </div>
                     </td>
 
                     {/* Status */}
                     <td className="px-5 py-4">
-                      {isBlocked ? (
+                      {c.is_active === false ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/10 text-red-400 text-[10px] font-black border border-red-500/30">
                           <span className="size-1.5 rounded-full bg-red-500" />
                           BLOQUEADA
+                        </span>
+                      ) : subStatus.isSuspended ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/15 text-red-400 text-[10px] font-black border border-red-500/40">
+                          <span className="size-1.5 rounded-full bg-red-500" />
+                          VENCIDA ({subStatus.daysOverdue}d)
+                        </span>
+                      ) : subStatus.phase === 'grace_period' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/15 text-orange-300 text-[10px] font-black border border-orange-500/40">
+                          <span className="size-1.5 rounded-full bg-orange-400 animate-pulse" />
+                          TOLERÂNCIA (D+{subStatus.daysOverdue})
+                        </span>
+                      ) : subStatus.phase === 'expiring_soon' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-black border border-amber-500/40">
+                          <span className="size-1.5 rounded-full bg-amber-400 animate-pulse" />
+                          {subStatus.daysRemaining === 0 ? 'VENCE HOJE' : `VENCE EM ${subStatus.daysRemaining}d`}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-black border border-emerald-500/30">
@@ -929,8 +1067,8 @@ export function SaasManagementDashboard() {
                     <td className="px-5 py-4 text-right">
                       <div className="flex items-center justify-end gap-1.5 flex-wrap">
                         
-                        {/* Botão de Cobrança / Regularização no WhatsApp (Aparece se bloqueada) */}
-                        {isBlocked && !isMasterStore && cleanPhone && (
+                        {/* Botão de Cobrança / Regularização no WhatsApp (Aparece se bloqueada, vencida ou próxima do vencimento) */}
+                        {(isBlocked || subStatus.phase === 'grace_period' || subStatus.phase === 'expiring_soon') && !isMasterStore && cleanPhone && (
                           <a
                             href={`https://wa.me/55${cleanPhone}?text=${encodeURIComponent(renewalWhatsAppText)}`}
                             target="_blank"
@@ -1153,8 +1291,8 @@ export function SaasManagementDashboard() {
       {/* MODAL 3: DETALHES COMPLETOS DA LOJA                                       */}
       {/* ========================================================================= */}
       {selectedCompanyDetails && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0e0e0e] border border-white/15 rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl animate-in fade-in-50 duration-200">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[#0e0e0e] border border-white/15 rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl animate-in fade-in-50 duration-200 my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-3">
                 <div className="size-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-white font-bold">
@@ -1231,7 +1369,61 @@ export function SaasManagementDashboard() {
                   })}
                 </div>
                 <p className="text-[10px] text-white/40">
-                  Alterar entre Gestão e Pro/Fundador libera ou bloqueia o Catálogo Digital automaticamente.
+                  Alterar entre Gestão (até 25 variações) e Pro/Fundador (ilimitado + CRM, Sócios & Marketing) atualiza as travas automaticamente.
+                </p>
+              </div>
+            )}
+
+            {/* Controle de Vencimento & Renovação (+30 dias) */}
+            {!isOfficialStore(selectedCompanyDetails) && (
+              <div className="bg-[#141414] p-4 rounded-xl border border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-white flex items-center gap-1.5">
+                    <Calendar className="size-3.5 text-amber-400" />
+                    Vencimento da Assinatura
+                  </span>
+                  <span className="text-[10px] font-mono text-white/60">
+                    {formatIsoDateBR(selectedCompanyDetails.plan_expires_at)
+                      ? `Vence em ${formatIsoDateBR(selectedCompanyDetails.plan_expires_at)}`
+                      : 'Sem vencimento definido'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={savingExpiry}
+                    onClick={() => handleRenew30Days(selectedCompanyDetails)}
+                    className="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`size-3.5 ${savingExpiry ? 'animate-spin' : ''}`} />
+                    <span>{savingExpiry ? 'Salvando...' : 'Renovar +30 dias'}</span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 flex-1 min-w-[190px]">
+                    <input
+                      type="date"
+                      value={expiryDateInput}
+                      onChange={(e) => setExpiryDateInput(e.target.value)}
+                      className="flex-1 bg-black/50 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500/60"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingExpiry}
+                      onClick={() => handleSaveManualExpiry(selectedCompanyDetails)}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Salvar Data
+                    </button>
+                  </div>
+                </div>
+
+                {expiryFeedback && (
+                  <p className="text-[11px] text-emerald-300 font-medium">{expiryFeedback}</p>
+                )}
+
+                <p className="text-[10px] text-white/40">
+                  Regra automática: aviso amarelo em D-5..D-0, tolerância de 48h (D+1..D+2) e pausa automática no D+3.
                 </p>
               </div>
             )}
@@ -1242,7 +1434,7 @@ export function SaasManagementDashboard() {
                   href={
                     isOfficialStore(selectedCompanyDetails)
                       ? 'https://smoking-pods-catalogo.vercel.app/'
-                      : `${saasCatalogBase}/?loja=${selectedCompanyDetails.name.toLowerCase().replace(/\s+/g, '-')}`
+                      : `${saasCatalogBase}/?loja=${(selectedCompanyDetails.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '')}`
                   }
                   target="_blank"
                   rel="noreferrer"

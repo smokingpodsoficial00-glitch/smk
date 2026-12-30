@@ -1061,7 +1061,7 @@ export function LandingPage() {
                     <h3 className="text-lg sm:text-xl font-bold text-white">SMK Gestão</h3>
                     <Store className="size-5 text-white/40" />
                   </div>
-                  <p className="text-xs text-white/50 mt-1">Organização completa da operação interna (sem Catálogo na Bio).</p>
+                  <p className="text-xs text-white/50 mt-1">Operação essencial completa + Catálogo na Bio (até 25 variações).</p>
                 </div>
 
                 <div className="space-y-1">
@@ -1077,27 +1077,19 @@ export function LandingPage() {
                 <div className="space-y-2.5 sm:space-y-3 pt-4 border-t border-white/10 text-xs sm:text-sm text-white/80">
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Painel Kanban de Pedidos em tempo real</span>
+                    <span>Pedidos/Kanban, Venda Manual e Controle de Fiado</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Controle de estoque com baixa automática</span>
+                    <span>Estoque com baixa automática e entrada de lotes</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Financeiro, DRE e Lucro Real por produto</span>
+                    <span>Financeiro completo: 24h, Caixa Real, Fechamento e DRE</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Controle de Fiado e baixa de recebimentos</span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Divisão automática de sócios e reposição</span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Radar de Estoque Parado e Alerta de Recompra (CRM)</span>
+                    <span>Catálogo Digital na Bio (até 25 variações/sabores ativos; unidades livres)</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
@@ -1131,7 +1123,7 @@ export function LandingPage() {
                     <h3 className="text-xl font-bold text-white">SMK Pro</h3>
                     <Sparkles className="size-5 text-white" />
                   </div>
-                  <p className="text-xs text-white/50 mt-1">Sistema Completo + Catálogo Digital Oficial na Bio.</p>
+                  <p className="text-xs text-white/50 mt-1">Catálogo ilimitado + CRM, Sócios, Radar Parado e Marketing.</p>
                 </div>
 
                 <div className="space-y-1">
@@ -1151,23 +1143,23 @@ export function LandingPage() {
                   </div>
                   <div className="flex items-center gap-2.5 font-semibold text-white">
                     <CheckCircle2 className="size-4 text-emerald-400 shrink-0" />
-                    <span>Catálogo Digital Oficial na Bio sincronizado em tempo real</span>
+                    <span>Catálogo Digital Ilimitado na Bio + Promoções de vitrine</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Carrinho pronto direto no WhatsApp</span>
+                    <span>CRM completo: Ranking RFM, Histórico e Follow-up 21 dias</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Fotos dos modelos e sabores sempre atualizados</span>
+                    <span>Divisão de Sócios & Pró-Labore com transparência total</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Controle de Fiado, DRE e Lucro Real por produto</span>
+                    <span>Radar de Estoque Parado + Planejador de Reposição</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <Check className="size-4 text-emerald-400 shrink-0" />
-                    <span>Suporte Prioritário VIP no WhatsApp</span>
+                    <span>Marketing (Campanhas e Listas) + Suporte Prioritário VIP</span>
                   </div>
                 </div>
               </div>

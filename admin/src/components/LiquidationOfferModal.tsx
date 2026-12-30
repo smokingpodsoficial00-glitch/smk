@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react";
 import { X, Tag, DollarSign, TrendingUp, AlertTriangle, Check, Sparkles, Crown } from "lucide-react";
 import { updateProductPromotion } from "../lib/productPromotions";
 import { VipGroupOfferModal } from "./VipGroupOfferModal";
+import { usePermissions } from "../hooks/usePermissions";
+import { PlanUpgradeGate } from "./auth/PlanUpgradeGate";
 
 interface LiquidationOfferModalProps {
   isOpen: boolean;
@@ -18,6 +20,7 @@ export const LiquidationOfferModal: React.FC<LiquidationOfferModalProps> = ({
   companyId,
   onOfferSaved,
 }) => {
+  const { canAccessPromotions } = usePermissions();
   const [selectedDiscount, setSelectedDiscount] = useState<number | null>(15);
   const [customPrice, setCustomPrice] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
@@ -38,6 +41,33 @@ export const LiquidationOfferModal: React.FC<LiquidationOfferModalProps> = ({
   }, [product]);
 
   if (!isOpen || !product) return null;
+
+  if (!canAccessPromotions) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#0e0e0e] border border-white/15 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-bold text-white flex items-center gap-2">
+              <Tag className="size-4 text-amber-400" />
+              Promoções de Vitrine (PRO)
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-white/50 hover:text-white p-1 rounded-lg cursor-pointer"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <PlanUpgradeGate
+            compact
+            featureName="Promoções e Descontos de Vitrine"
+            description="Destaque preços promocionais e etiquetas de desconto no Catálogo Digital assinando o plano SMK Pro."
+          />
+        </div>
+      </div>
+    );
+  }
 
   const currentPrice = parseFloat(product.price) || 0;
   const costPrice = parseFloat(product.cost_price) || 0;

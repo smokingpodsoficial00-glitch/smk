@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { resetStoreConfigCache } from '../lib/useStoreConfig';
-import { normalizePlanId, type SmkPlanId } from '../lib/plans';
+import { normalizePlanId, getDefaultNewSubscriptionExpiryISO, type SmkPlanId } from '../lib/plans';
 
 export type UserRole = 'admin' | 'gerente' | 'atendente' | 'financeiro' | 'estoquista';
 
@@ -28,6 +28,8 @@ export interface Company {
   template_type?: string;
   onboarding_done?: boolean;
   is_active?: boolean;
+  plan_expires_at?: string | null;
+  billing_status?: string | null;
   auth_password?: string;
   manager_name?: string;
   payment_gateway?: {
@@ -794,24 +796,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // 2. Insere a nova empresa na tabela `companies` do Supabase DB Oficial
       const resolvedPlan: SmkPlanId = normalizePlanId(data.plan);
-      const { data: newComp } = await supabase
+      const defaultExpiresAt = getDefaultNewSubscriptionExpiryISO(30);
+      const baseCompanyInsert = {
+        name: data.companyName,
+        email: cleanEmail,
+        phone: data.phone,
+        template_type: resolvedPlan,
+        onboarding_done: false,
+        is_active: true,
+        payment_gateway: {
+          manager_name: data.managerName,
+          plan: resolvedPlan,
+          billing_cycle: 'mensal',
+          is_founder: resolvedPlan === 'fundador',
+        },
+      };
+
+      let { data: newComp, error: insertCompErr } = await supabase
         .from('companies')
         .insert({
-          name: data.companyName,
-          email: cleanEmail,
-          phone: data.phone,
-          template_type: resolvedPlan,
-          onboarding_done: false,
-          is_active: true,
-          payment_gateway: {
-            manager_name: data.managerName,
-            plan: resolvedPlan,
-            billing_cycle: 'mensal',
-            is_founder: resolvedPlan === 'fundador',
-          },
+          ...baseCompanyInsert,
+          plan_expires_at: defaultExpiresAt,
+          billing_status: 'active',
         })
         .select()
         .single();
+
+      // Fallback seguro caso a migration das colunas de vencimento ainda não tenha sido aplicada no banco
+      if (insertCompErr && (insertCompErr.code === 'PGRST204' || insertCompErr.message?.includes('plan_expires_at') || insertCompErr.message?.includes('billing_status'))) {
+        const retryRes = await supabase
+          .from('companies')
+          .insert(baseCompanyInsert)
+          .select()
+          .single();
+        newComp = retryRes.data;
+      }
 
       let finalCompany: Company | null = (newComp as Company) || null;
 

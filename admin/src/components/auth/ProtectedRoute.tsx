@@ -17,7 +17,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   requireSuperAdmin,
 }) => {
   const { user, company, companyUser, loading, authState, isSuperAdmin, signOut } = useAuth();
-  const { canAccess } = usePermissions();
+  const { canAccess, subscriptionStatus } = usePermissions();
   const location = useLocation();
 
   // 1. CARREGAMENTO INICIAL OU CARREGAMENTO DE PERFIL
@@ -66,13 +66,14 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     );
   }
 
-  // Se a empresa foi suspensa/bloqueada pelo Master Admin
-  if (company && company.is_active === false) {
+  // Se a empresa foi suspensa/bloqueada pelo Master Admin OU venceu há >= 3 dias (D+3 em diante)
+  if (company && subscriptionStatus.isSuspended) {
     const renewalAction = getPlanCheckoutAction(resolveCompanyPlan(company), {
       storeName: company.name,
       email: company.email,
       phone: company.phone,
     });
+    const isOverdueSuspension = subscriptionStatus.reason === 'overdue';
     return (
       <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center p-6 text-white text-center font-sans">
         <div className="max-w-md w-full bg-[#0e0e0e] border border-amber-500/30 rounded-3xl p-8 shadow-2xl flex flex-col items-center gap-5">
@@ -82,7 +83,16 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
           <div>
             <h2 className="text-xl font-black text-white tracking-tight">Assinatura da Loja Suspensa</h2>
             <p className="text-xs text-white/60 mt-2 leading-relaxed">
-              O acesso ao painel do sistema da loja <strong className="text-white">{company.name}</strong> está temporariamente pausado devido a pendência na renovação ou cancelamento.
+              {isOverdueSuspension ? (
+                <>
+                  A mensalidade da loja <strong className="text-white">{company.name}</strong> venceu em{' '}
+                  <strong className="text-amber-300">{subscriptionStatus.expiresAtLabel}</strong> (há {subscriptionStatus.daysOverdue} dias) e o acesso foi pausado automaticamente após o prazo de tolerância.
+                </>
+              ) : (
+                <>
+                  O acesso ao painel do sistema da loja <strong className="text-white">{company.name}</strong> está temporariamente pausado devido a pendência na renovação ou cancelamento.
+                </>
+              )}
             </p>
           </div>
           <div className="w-full pt-2 flex flex-col gap-2.5">

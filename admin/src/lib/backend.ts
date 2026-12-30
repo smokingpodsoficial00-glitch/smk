@@ -15,7 +15,13 @@
  */
 export const OFFICIAL_BACKEND_COMPANY_ID = 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
 export const OFFICIAL_CLOUDFLARE_TUNNEL = 'https://stated-conventions-chan-jackie.trycloudflare.com';
-export const MULTITENANT_CLOUDFLARE_TUNNEL = 'https://stated-conventions-chan-jackie.trycloudflare.com';
+
+function getDedicatedMultitenantWhatsAppUrl(): string {
+  const raw = String((import.meta as any).env?.VITE_MULTITENANT_WHATSAPP_URL || '').trim();
+  return /^https?:\/\//i.test(raw) ? raw.replace(/\/+$/, '') : '';
+}
+
+export const MULTITENANT_CLOUDFLARE_TUNNEL = getDedicatedMultitenantWhatsAppUrl() || OFFICIAL_CLOUDFLARE_TUNNEL;
 
 let activeBackendCompanyId: string | null = null;
 
@@ -74,32 +80,33 @@ export function getBackendUrl(companyId?: string | null): string {
       return OFFICIAL_CLOUDFLARE_TUNNEL;
     }
 
-    // 3. Demais lojas do SaaS (ex: King dos Pod e N contas simultâneas): usa o túnel Multitenant
-    const hostname = window.location.hostname;
-    const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
-    const isHttps = window.location.protocol === 'https:';
-
-    if (!isLocalhost || isHttps || hostname.endsWith('vercel.app')) {
-      return MULTITENANT_CLOUDFLARE_TUNNEL;
+    // 3. Demais lojas do SaaS: apenas quando houver VPS 24h dedicada configurada em VITE_MULTITENANT_WHATSAPP_URL
+    const dedicatedVpsUrl = getDedicatedMultitenantWhatsAppUrl();
+    if (dedicatedVpsUrl) {
+      return dedicatedVpsUrl;
     }
   }
 
-  // 4. Desenvolvimento local para tenants no próprio PC
+  // 4. Desenvolvimento local somente quando explicitamente configurado
   const envUrl = import.meta.env.VITE_BACKEND_URL;
   if (envUrl && typeof envUrl === 'string' && envUrl.trim().length > 0 && !envUrl.includes('localhost')) {
     return envUrl.trim().replace(/\/+$/, '');
   }
 
-  return 'http://localhost:3006';
+  return targetCompanyId === OFFICIAL_BACKEND_COMPANY_ID ? OFFICIAL_CLOUDFLARE_TUNNEL : '';
 }
 
 /**
- * Em modo SaaS Multitenant, toda loja autenticada com `companyId` válido
- * pode conectar seu próprio WhatsApp e gerenciar suas próprias listas e campanhas simultaneamente.
+ * Motor WhatsApp Baileys / QR Code:
+ * - Sempre liberado para a loja oficial Smoking Pods (`OFFICIAL_BACKEND_COMPANY_ID`).
+ * - Para tenants externos, só é habilitado quando houver uma VPS 24h dedicada configurada
+ *   em `VITE_MULTITENANT_WHATSAPP_URL`, evitando conectar clientes em túnel local temporário.
  */
 export function isLegacyBackendAllowed(companyId?: string | null): boolean {
-  const id = companyId !== undefined && companyId !== null ? companyId : getActiveBackendCompany();
-  return Boolean(id && id.trim().length > 0);
+  const id = (companyId !== undefined && companyId !== null ? companyId : getActiveBackendCompany() || '').trim();
+  if (!id) return false;
+  if (id === OFFICIAL_BACKEND_COMPANY_ID) return true;
+  return Boolean(getDedicatedMultitenantWhatsAppUrl());
 }
 
 /**
@@ -114,6 +121,10 @@ export async function legacyFetch(path: string, init?: RequestInit): Promise<Res
     return Promise.reject(new Error('[Multitenant] Nenhuma empresa autenticada ativa para acessar o backend.'));
   }
 
+  if (!isLegacyBackendAllowed(cid)) {
+    return Promise.reject(new Error('[WhatsApp Engine] Motor Baileys indisponível para este tenant sem servidor dedicado.'));
+  }
+
   const separator = path.includes('?') ? '&' : '?';
   const hasCompanyParam = /[?&]companyId=/.test(path);
   const scopedPath = hasCompanyParam
@@ -121,16 +132,11 @@ export async function legacyFetch(path: string, init?: RequestInit): Promise<Res
     : `${path}${separator}companyId=${encodeURIComponent(cid)}`;
 
   const primaryUrl = getBackendUrl(cid);
-
-  try {
-    return await fetch(`${primaryUrl}${scopedPath}`, init);
-  } catch (err) {
-    // Fallback automático para o cluster Multitenant caso o túnel primário da conta oficial oscile
-    if (primaryUrl !== MULTITENANT_CLOUDFLARE_TUNNEL) {
-      return await fetch(`${MULTITENANT_CLOUDFLARE_TUNNEL}${scopedPath}`, init);
-    }
-    throw err;
+  if (!primaryUrl) {
+    return Promise.reject(new Error('[WhatsApp Engine] URL do servidor não configurada.'));
   }
+
+  return await fetch(`${primaryUrl}${scopedPath}`, init);
 }
 
 // Remove caches legados NÃO isolados por empresa (podiam conter dados de outra conta ou URLs antigas de túnel)

@@ -228,7 +228,7 @@ export function CheckoutPage() {
                         SMK Pro — Oferta Fundador
                       </div>
                       <div className="text-xs text-white/60 mt-0.5">
-                        SMK Pro completo (Gestão + Catálogo na Bio) com preço travado por 12 meses
+                        SMK Pro completo e ilimitado (Catálogo, CRM, Sócios & Marketing) com preço travado por 12 meses
                       </div>
                     </div>
                     <div className="text-left sm:text-right">
@@ -258,7 +258,7 @@ export function CheckoutPage() {
                   }`}
                 >
                   <div className="font-bold text-sm text-white">SMK Gestão</div>
-                  <div className="text-xs text-white/50 mt-0.5">ERP, Estoque, Financeiro, Fiado & CRM</div>
+                  <div className="text-xs text-white/50 mt-0.5">Operação essencial + Catálogo (25 variações)</div>
 
                   <div className="mt-3">
                     <div className="flex items-baseline gap-1">
@@ -273,7 +273,7 @@ export function CheckoutPage() {
                       </span>
                     )}
                     <span className="text-[10px] text-white/40 block mt-0.5">
-                      Sem Catálogo Digital na Bio
+                      Catálogo na Bio (até 25 variações)
                     </span>
                   </div>
                 </button>
@@ -295,7 +295,7 @@ export function CheckoutPage() {
                     <span>SMK Pro</span>
                     <Sparkles className="size-3 text-white" />
                   </div>
-                  <div className="text-xs text-emerald-400 font-medium mt-0.5">Gestão + Catálogo Digital na Bio</div>
+                  <div className="text-xs text-emerald-400 font-medium mt-0.5">Catálogo ilimitado + CRM, Sócios & Marketing</div>
 
                   <div className="mt-3">
                     <div className="flex items-baseline gap-1">
@@ -310,7 +310,7 @@ export function CheckoutPage() {
                       </span>
                     )}
                     <span className="text-[10px] text-white/40 block mt-0.5">
-                      Carrinho no WhatsApp + Suporte VIP
+                      Radar Parado, Reposição + Suporte VIP
                     </span>
                   </div>
                 </button>

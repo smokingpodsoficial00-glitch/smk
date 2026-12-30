@@ -4,11 +4,14 @@ import {
   Trash2, Search, Filter, ArrowUpDown, MoreVertical, Copy, Edit3, DollarSign, 
   CheckCircle2, X, TrendingUp, PieChart, ChevronRight, ChevronDown, ChevronUp, 
   Tag, Box, Boxes, Zap, Camera, Download, FileText, BarChart3, Check, Share2, Smartphone, 
-  Monitor, Store, ExternalLink, ListOrdered, Save, Star, ShoppingCart, Flame, PackagePlus
+  Monitor, Store, ExternalLink, ListOrdered, Save, Star, ShoppingCart, Flame, PackagePlus, Lock, Sparkles
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatBRL } from "@/lib/cart";
 import { useAuth } from "../contexts/AuthContext";
+import { usePermissions } from "../hooks/usePermissions";
+import { getUpgradeToProWhatsAppUrl } from "@/lib/plans";
+import { PlanUpgradeGate } from "./auth/PlanUpgradeGate";
 import { fetchCategories, fetchProductCategoryMappings, updateModelCategories, broadcastLiveCatalogSync, DEFAULT_CATEGORIES, type Category } from "../lib/categories";
 import { fetchProductCostsMap, updateProductCost } from "../lib/productCosts";
 import { ManualSaleModal, invalidateSaleCatalogCache } from "./ManualSaleModal";
@@ -32,6 +35,7 @@ const STOCK_MODEL_IMAGES_CACHE_KEY = 'smk_stock_model_images_v1';
 
 export default function SupplyChainDashboard() {
   const { company } = useAuth();
+  const { maxCatalogItems, canAccessStagnantRadar, canAccessReplenishment } = usePermissions();
   const targetCompanyId = company?.id || '';
   const [products, setProducts] = useState<any[]>([]);
   const [topSelling, setTopSelling] = useState<any[]>([]);
@@ -39,6 +43,29 @@ export default function SupplyChainDashboard() {
   const [activeMainView, setActiveMainView] = useState<"ESTOQUE" | "PARADOS">("ESTOQUE");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [proUpgradeModal, setProUpgradeModal] = useState<{ title: string; description: string; highlights?: string[] } | null>(null);
+
+  const catalogVariationsCount = useMemo(
+    () => products.filter((p) => !String(p?.brand || "").startsWith("__")).length,
+    [products]
+  );
+
+  const checkCatalogLimitOrOpenUpgrade = (newRowsToAdd: number): boolean => {
+    if (maxCatalogItems === null) return true;
+    if (catalogVariationsCount + newRowsToAdd > maxCatalogItems) {
+      setProUpgradeModal({
+        title: `Limite de ${maxCatalogItems} variações atingido (Plano Gestão)`,
+        description: `Você já possui ${catalogVariationsCount} de ${maxCatalogItems} variações cadastradas no seu catálogo. Você pode continuar editando e repondo estoque das variações atuais normalmente, ou fazer upgrade para o SMK Pro para cadastrar variações ilimitadas.`,
+        highlights: [
+          "Catálogo Digital na Bio ILIMITADO (sem trava de 25 variações)",
+          "Promoções e descontos de vitrine no catálogo",
+          "CRM 21d, Sócios, Radar de Estoque Parado, Reposição e Marketing",
+        ],
+      });
+      return false;
+    }
+    return true;
+  };
 
   // ─── Mapa Reativo de Imagens de Modelos (Lazy / Background) ───────
   const [modelImagesMap, setModelImagesMap] = useState<Record<string, string>>(() => {
@@ -922,6 +949,11 @@ export default function SupplyChainDashboard() {
         }
       }
 
+      if (!checkCatalogLimitOrOpenUpgrade(rowsToInsert.length)) {
+        setSubmitting(false);
+        return;
+      }
+
       let { data, error } = await supabase.from("smoking_products").insert(rowsToInsert).select();
 
       if (error && (error.message?.includes("cost_price") || error.code === "PGRST204")) {
@@ -932,6 +964,10 @@ export default function SupplyChainDashboard() {
 
       if (error) {
         console.error("Erro do Supabase ao cadastrar produto:", error);
+        if (String(error.message || "").includes("LIMIT_GESTAO_25_EXCEEDED")) {
+          checkCatalogLimitOrOpenUpgrade(maxCatalogItems ? maxCatalogItems + 1 : 1);
+          return;
+        }
         alert("Não foi possível cadastrar o produto no banco de dados. Tente novamente.");
         return;
       }
@@ -1059,6 +1095,10 @@ export default function SupplyChainDashboard() {
       return;
     }
 
+    if (!checkCatalogLimitOrOpenUpgrade(1)) {
+      return;
+    }
+
     setSubmittingFlavor(true);
     try {
       let insertPayload: any = {
@@ -1074,6 +1114,13 @@ export default function SupplyChainDashboard() {
         delete insertPayload.cost_price;
         const fallbackRes = await supabase.from("smoking_products").insert(insertPayload).select();
         data = fallbackRes.data; error = fallbackRes.error;
+      }
+      if (error) {
+        if (String(error.message || "").includes("LIMIT_GESTAO_25_EXCEEDED")) {
+          checkCatalogLimitOrOpenUpgrade(maxCatalogItems ? maxCatalogItems + 1 : 1);
+          return;
+        }
+        throw error;
       }
 
       const createdFlavor = (data && data[0]) ? data[0] : {
@@ -1114,6 +1161,9 @@ export default function SupplyChainDashboard() {
       alert("Por favor, informe o nome do sabor.");
       return false;
     }
+    if (!checkCatalogLimitOrOpenUpgrade(1)) {
+      return false;
+    }
     const addedName = flavorName.trim();
     try {
       let insertPayload: any = {
@@ -1134,6 +1184,13 @@ export default function SupplyChainDashboard() {
         const fallbackRes = await supabase.from("smoking_products").insert(insertPayload).select();
         data = fallbackRes.data;
         error = fallbackRes.error;
+      }
+      if (error) {
+        if (String(error.message || "").includes("LIMIT_GESTAO_25_EXCEEDED")) {
+          checkCatalogLimitOrOpenUpgrade(maxCatalogItems ? maxCatalogItems + 1 : 1);
+          return false;
+        }
+        throw error;
       }
 
       const createdFlavor = (data && data[0]) ? data[0] : {
@@ -1953,6 +2010,7 @@ export default function SupplyChainDashboard() {
   };
 
   const handleDuplicateSKU = async (sku: any) => {
+    if (!checkCatalogLimitOrOpenUpgrade(1)) return;
     try {
       const { data, error } = await supabase.from("smoking_products").insert({
         company_id: targetCompanyId,
@@ -1960,6 +2018,10 @@ export default function SupplyChainDashboard() {
         price: sku.price, cost_price: sku.cost_price || 0, stock: 0,
         puffs: sku.puffs, image_url: sku.image_url, is_active: true,
       }).select();
+      if (error && String(error.message || "").includes("LIMIT_GESTAO_25_EXCEEDED")) {
+        checkCatalogLimitOrOpenUpgrade(maxCatalogItems ? maxCatalogItems + 1 : 1);
+        return;
+      }
       if (!error && data) { alert("SKU duplicado com sucesso!"); fetchData(); }
     } catch (err) { console.error(err); }
   };
@@ -2278,6 +2340,12 @@ export default function SupplyChainDashboard() {
                 >
                   <Flame className="size-3.5 shrink-0" />
                   <span className="truncate">Produtos Parados</span>
+                  {!canAccessStagnantRadar && (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/35 px-1.5 py-0.5 rounded-full font-black">
+                      <Lock className="size-2.5" />
+                      PRO
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
@@ -2322,18 +2390,39 @@ export default function SupplyChainDashboard() {
               {/* Botão Neutro Escuro com Borda Clara */}
               <button
                 type="button"
-                onClick={() => setShowReplenishmentModal(true)}
+                onClick={() => {
+                  if (!canAccessReplenishment) {
+                    setProUpgradeModal({
+                      title: "Planejador de Reposição & Metas",
+                      description: "O Planejador Inteligente de Reposição com metas semanais e sugestão de compras por giro é exclusivo do plano SMK Pro.",
+                      highlights: [
+                        "Sugestão inteligente de recompra baseada no giro real",
+                        "Metas semanais sincronizadas com o ciclo financeiro",
+                        "Entrada rápida de lotes planejados",
+                      ],
+                    });
+                    return;
+                  }
+                  setShowReplenishmentModal(true);
+                }}
                 className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-[#1c1c1c] hover:bg-white/10 text-white text-[11px] sm:text-xs font-semibold border border-white/20 transition-all cursor-pointer active:scale-[0.97] flex-1 sm:flex-initial"
               >
                 <Boxes className="size-3.5 text-white shrink-0" />
                 <span className="truncate">Planejador</span>
                 <span className="hidden sm:inline">de Recompra</span>
+                {!canAccessReplenishment && (
+                  <span className="inline-flex items-center gap-0.5 text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/35 px-1.5 py-0.5 rounded-full font-black">
+                    <Lock className="size-2.5" />
+                    PRO
+                  </span>
+                )}
               </button>
 
               {/* Botão Novo Produto */}
               <button
                 data-tour="btn-novo-produto"
                 onClick={() => {
+                  if (!checkCatalogLimitOrOpenUpgrade(1)) return;
                   setNewModelVariants([{ id: '1', name: '', stock: '' }]);
                   setShowNewProductModal(true);
                 }}
@@ -2347,15 +2436,64 @@ export default function SupplyChainDashboard() {
         </div>
       </div>
 
+      {/* Contador de Limite do Plano Gestão (25 variações) */}
+      {maxCatalogItems !== null && (
+        <div className="px-4 md:px-6 lg:px-8 pt-4">
+          <div
+            className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+              catalogVariationsCount >= maxCatalogItems
+                ? "bg-red-500/10 border-red-500/35 text-red-200"
+                : catalogVariationsCount >= maxCatalogItems - 5
+                ? "bg-amber-500/10 border-amber-500/35 text-amber-200"
+                : "bg-white/[0.03] border-white/10 text-white/80"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Sparkles className="size-4 text-amber-400 shrink-0" />
+              <div className="min-w-0">
+                <span className="font-bold">
+                  {catalogVariationsCount} / {maxCatalogItems} variações usadas no Catálogo — Plano Gestão
+                </span>
+                <span className="text-[11px] opacity-70 block sm:inline sm:ml-2">
+                  (Unidades em estoque livres por variação · Upgrade para SMK Pro libera catálogo ilimitado)
+                </span>
+              </div>
+            </div>
+            <a
+              href={getUpgradeToProWhatsAppUrl(company?.name, "Catálogo Ilimitado (+25 variações)")}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-white/90 text-black font-extrabold text-[11px] shrink-0 transition-all active:scale-95"
+            >
+              <span>Liberar Ilimitado</span>
+              <ExternalLink className="size-3" />
+            </a>
+          </div>
+        </div>
+      )}
+
       {/* ━━━ CONTEÚDO PRINCIPAL ━━━━━━━━━━━━━ */}
       {activeMainView === "PARADOS" ? (
         <div className="px-4 md:px-6 lg:px-8 py-5 space-y-5">
-          <StagnantStockSection
-            products={products}
-            orders={rawOrdersList}
-            companyId={company?.id}
-            onStockUpdated={fetchData}
-          />
+          {!canAccessStagnantRadar ? (
+            <PlanUpgradeGate
+              compact
+              featureName="Radar de Estoque Parado & Promoções de Vitrine"
+              description="Identifique automaticamente sabores há mais de 15 dias sem saída, veja o capital preso e ative ofertas promocionais no catálogo com 1 clique no plano SMK Pro."
+              highlights={[
+                "Lista automática de itens encalhados e capital travado",
+                "Ofertas promocionais com preço riscado no catálogo digital",
+                "Queima cirúrgica sem perder margem nos campeões de venda",
+              ]}
+            />
+          ) : (
+            <StagnantStockSection
+              products={products}
+              orders={rawOrdersList}
+              companyId={company?.id}
+              onStockUpdated={fetchData}
+            />
+          )}
         </div>
       ) : null}
 
@@ -3080,7 +3218,16 @@ export default function SupplyChainDashboard() {
           setFilterTab={setFilterTab}
           activeMainView={activeMainView}
           setActiveMainView={setActiveMainView}
-          onOpenReplenishmentPlanner={() => setShowReplenishmentModal(true)}
+          onOpenReplenishmentPlanner={() => {
+            if (!canAccessReplenishment) {
+              setProUpgradeModal({
+                title: "Planejador de Reposição & Metas",
+                description: "O Planejador Inteligente de Reposição com metas semanais é exclusivo do plano SMK Pro.",
+              });
+              return;
+            }
+            setShowReplenishmentModal(true);
+          }}
           onOpenRegisterStock={() => setShowRegisterStockModal(true)}
           onCopyAvailableStock={handleCopyAvailableStock}
           copiedStockFeedback={copiedStockFeedback}
@@ -4355,7 +4502,7 @@ export default function SupplyChainDashboard() {
       />
 
       <ReplenishmentPlannerModal
-        isOpen={showReplenishmentModal}
+        isOpen={showReplenishmentModal && canAccessReplenishment}
         onClose={() => setShowReplenishmentModal(false)}
         currentCash={513}
         stockRetailValue={totalStockValue || 1042.89}
@@ -4365,6 +4512,28 @@ export default function SupplyChainDashboard() {
         onGoalsUpdated={(newGoals) => setFinancialGoals(newGoals)}
         onStockUpdated={fetchData}
       />
+
+      {/* Modal de Upgrade SMK Pro (Limite de 25 variações / Recursos Pro) */}
+      {proUpgradeModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="relative max-w-xl w-full">
+            <button
+              type="button"
+              onClick={() => setProUpgradeModal(null)}
+              className="absolute top-9 right-4 z-10 p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white/70 hover:text-white cursor-pointer"
+              aria-label="Fechar"
+            >
+              <X className="size-4" />
+            </button>
+            <PlanUpgradeGate
+              compact
+              featureName={proUpgradeModal.title}
+              description={proUpgradeModal.description}
+              highlights={proUpgradeModal.highlights}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

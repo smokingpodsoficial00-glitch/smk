@@ -20,7 +20,7 @@ import {
 
 export function OnboardingPage() {
   const { company, completeOnboarding } = useAuth();
-  const { hasCatalogAccess } = usePermissions();
+  const { maxCatalogItems } = usePermissions();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(false);
@@ -104,8 +104,8 @@ export function OnboardingPage() {
       console.error('[OnboardingPage] Exceção ao sincronizar ativação com Supabase:', err);
     } finally {
       setLoading(false);
-      // Contas com Catálogo vão para Configurações para liberar o link; plano Gestão vai direto ao painel operacional
-      navigate(hasCatalogAccess ? '/configuracoes' : '/pedidos', { replace: true });
+      // Redireciona para Configurações para revisar e copiar o link do catálogo digital
+      navigate('/configuracoes', { replace: true });
     }
   };
 
@@ -178,11 +178,9 @@ export function OnboardingPage() {
           <div className="grid grid-cols-3 gap-3">
             <div className="bg-[#121212] border border-[#1f1f1f] rounded-xl p-3 text-center">
               <Globe className="size-4 text-white mx-auto mb-1.5 opacity-80" />
-              <div className="text-[11px] font-bold text-white">
-                {hasCatalogAccess ? 'Catálogo Próprio' : 'Estoque & Fiado'}
-              </div>
+              <div className="text-[11px] font-bold text-white">Catálogo na Bio</div>
               <div className="text-[10px] text-white/40">
-                {hasCatalogAccess ? 'Tabela na Bio' : 'Baixa Automática'}
+                {maxCatalogItems ? `Até ${maxCatalogItems} variações` : 'Ilimitado'}
               </div>
             </div>
 

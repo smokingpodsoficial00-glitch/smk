@@ -101,40 +101,130 @@ export function slugifyTenantName(raw?: string | null): string {
     .replace(/(^-|-$)+/g, "");
 }
 
+function getSaoPauloDateKey(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+function parseDateKeyToDayNumber(dateKey: string): number {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return Math.floor(Date.UTC(y, (m || 1) - 1, d || 1) / 86400000);
+}
+
+/**
+ * Retorna true somente quando `plan_expires_at` está preenchido e vencido há >= 3 dias (D+3 em diante).
+ * Contas com `plan_expires_at = null` nunca são bloqueadas retroativamente.
+ */
+function isPlanExpiredBeyondGrace(planExpiresAt?: string | null): boolean {
+  if (!planExpiresAt) return false;
+  const parsed = new Date(planExpiresAt);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const todayNum = parseDateKeyToDayNumber(getSaoPauloDateKey(new Date()));
+  const expNum = parseDateKeyToDayNumber(getSaoPauloDateKey(parsed));
+  const daysOverdue = todayNum - expNum;
+  return daysOverdue >= 3;
+}
+
+export type CatalogAccessStatus = "ok" | "suspended" | "not_found";
+
+let _catalogAccessStatus: CatalogAccessStatus = "ok";
+let _resolvedCompanyPlan: string = "combo";
+
+export function getCatalogAccessStatus(): CatalogAccessStatus {
+  return _catalogAccessStatus;
+}
+
+export function isCatalogSuspended(): boolean {
+  return _catalogAccessStatus === "suspended";
+}
+
+export function isCurrentTenantPromotionsEnabled(): boolean {
+  return _resolvedCompanyPlan !== "gestao";
+}
+
 function isCompanyRowAllowedForCatalog(row: {
   id?: string | null;
   is_active?: boolean | null;
+  plan_expires_at?: string | null;
   template_type?: string | null;
   payment_gateway?: any;
 } | null): boolean {
   if (!row?.id) return false;
+  // Matriz oficial Smoking Pods nunca sofre bloqueio
   if (row.id === OFFICIAL_SMOKING_PODS_COMPANY_ID) return true;
   if (row.is_active === false) return false;
-  const plan = String(row.payment_gateway?.plan || row.template_type || "").trim().toLowerCase();
-  if (plan === "gestao") return false;
+  if (isPlanExpiredBeyondGrace(row.plan_expires_at)) return false;
+  // Plano 'gestao' agora tem acesso ao catálogo (com limite de 25 variações garantido no admin + banco)
   return true;
 }
 
 async function verifyCatalogAccessForCompanyId(companyId: string): Promise<boolean> {
   const cid = String(companyId || "").trim();
   if (!cid) return false;
-  if (cid === OFFICIAL_SMOKING_PODS_COMPANY_ID) return true;
+  if (cid === OFFICIAL_SMOKING_PODS_COMPANY_ID) {
+    _catalogAccessStatus = "ok";
+    _resolvedCompanyPlan = "combo";
+    return true;
+  }
 
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("companies")
-      .select("id, is_active, template_type, payment_gateway")
+      .select("id, is_active, template_type, payment_gateway, plan_expires_at, billing_status")
       .eq("id", cid)
       .maybeSingle();
 
+    // Compatibilidade zero-quebra caso a coluna plan_expires_at ainda não exista no banco
+    if (error && (error.code === "42703" || String(error.message || "").includes("plan_expires_at"))) {
+      const retry = await supabase
+        .from("companies")
+        .select("id, is_active, template_type, payment_gateway")
+        .eq("id", cid)
+        .maybeSingle();
+      data = retry.data as any;
+      error = retry.error;
+    }
+
     if (!error) {
       // Com RLS ativo em companies (USING is_active = true), empresa bloqueada retorna data = null
-      if (!data) return false;
-      return isCompanyRowAllowedForCatalog(data);
+      if (!data) {
+        _catalogAccessStatus = "suspended";
+        return false;
+      }
+      const plan = String((data as any).payment_gateway?.plan || (data as any).template_type || "combo")
+        .trim()
+        .toLowerCase();
+      _resolvedCompanyPlan = plan || "combo";
+      if (!isCompanyRowAllowedForCatalog(data as any)) {
+        _catalogAccessStatus = "suspended";
+        return false;
+      }
+      _catalogAccessStatus = "ok";
+      return true;
     }
   } catch {}
 
-  // Se `companies` não for legível para anon, confia na presença da loja em `public_companies` ou `public_store_config`
+  // Se `companies` não for legível para anon, confia em `public_store_config` (que filtra is_active + D+3) ou `public_companies`
+  try {
+    const { data: pubCfg, error: cfgErr } = await supabase
+      .from("public_store_config")
+      .select("company_id")
+      .eq("company_id", cid)
+      .maybeSingle();
+    if (!cfgErr && pubCfg?.company_id) {
+      _catalogAccessStatus = "ok";
+      return true;
+    }
+  } catch {}
+
   try {
     const { data: pubComp, error: pubErr } = await supabase
       .from("public_companies")
@@ -142,10 +232,16 @@ async function verifyCatalogAccessForCompanyId(companyId: string): Promise<boole
       .eq("id", cid)
       .maybeSingle();
     if (!pubErr) {
-      return Boolean(pubComp?.id);
+      if (pubComp?.id) {
+        _catalogAccessStatus = "ok";
+        return true;
+      }
+      _catalogAccessStatus = "suspended";
+      return false;
     }
   } catch {}
 
+  _catalogAccessStatus = "ok";
   return true;
 }
 
@@ -249,17 +345,33 @@ export async function resolveCatalogCompanyId(): Promise<string> {
               }
             }
 
-            // 4. Fallback tolerante a acentos em `companies` com checagem de status ativo e plano (bloqueia is_active=false e plano 'gestao')
-            const { data: baseCompList } = await supabase
+            // 4. Fallback tolerante a acentos em `companies` com checagem de status ativo e vencimento D+3+
+            let { data: baseCompList, error: compListErr } = await supabase
               .from("companies")
-              .select("id, name, is_active, template_type, payment_gateway");
+              .select("id, name, is_active, template_type, payment_gateway, plan_expires_at");
+
+            if (compListErr && (compListErr.code === "42703" || String(compListErr.message || "").includes("plan_expires_at"))) {
+              const retryList = await supabase
+                .from("companies")
+                .select("id, name, is_active, template_type, payment_gateway");
+              baseCompList = retryList.data as any;
+            }
 
             if (Array.isArray(baseCompList) && baseCompList.length > 0) {
               const matchedComp = baseCompList.find(
                 (row: any) => slugifyTenantName(row?.name) === cleanSlug
               );
               if (matchedComp?.id) {
-                return isCompanyRowAllowedForCatalog(matchedComp) ? matchedComp.id : "";
+                const plan = String((matchedComp as any).payment_gateway?.plan || (matchedComp as any).template_type || "combo")
+                  .trim()
+                  .toLowerCase();
+                _resolvedCompanyPlan = plan || "combo";
+                if (!isCompanyRowAllowedForCatalog(matchedComp as any)) {
+                  _catalogAccessStatus = "suspended";
+                  return "";
+                }
+                _catalogAccessStatus = "ok";
+                return matchedComp.id;
               }
             }
           } catch (e) {
@@ -269,6 +381,7 @@ export async function resolveCatalogCompanyId(): Promise<string> {
           // REGRA DE ISOLAMENTO MULTI-TENANT:
           // Se foi solicitado um ?loja=slug ou subdomínio de outro tenant e ele não foi encontrado,
           // NUNCA fazer fallback silencioso para a Smoking Pods!
+          _catalogAccessStatus = "not_found";
           return "";
         }
       }
@@ -472,6 +585,9 @@ export async function fetchProductsFromSupabase(
     const error = productsRes.error;
 
     if (!error && data && data.length > 0) {
+      const promotionsAllowed =
+        companyId === OFFICIAL_SMOKING_PODS_COMPANY_ID || isCurrentTenantPromotionsEnabled();
+
       const mapped: Product[] = data
         .filter((item: any) => {
           if (item.is_active === false) return false;
@@ -480,10 +596,12 @@ export async function fetchProductsFromSupabase(
         })
         .map((item: any) => {
           const originalPrice = parseFloat(item.price) || 0;
-          const promoInfo = promosMap[item.id];
+          const promoInfo = promotionsAllowed ? promosMap[item.id] : undefined;
           const hasPromo = Boolean(
-            (item.is_promotional && item.promo_price && parseFloat(item.promo_price) > 0) ||
-            (promoInfo && promoInfo.isPromotional && promoInfo.promoPrice && promoInfo.promoPrice > 0)
+            promotionsAllowed && (
+              (item.is_promotional && item.promo_price && parseFloat(item.promo_price) > 0) ||
+              (promoInfo && promoInfo.isPromotional && promoInfo.promoPrice && promoInfo.promoPrice > 0)
+            )
           );
 
           const promoPriceVal = (item.is_promotional && item.promo_price)

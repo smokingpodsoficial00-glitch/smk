@@ -138,7 +138,29 @@ export default function SettingsPage() {
   const { theme, toggleTheme, setTheme } = useTheme();
   const { config, loading, saving, saveStatus, updateConfig, updateStoreWhatsApp } = useStoreConfig();
   const { company, refreshCompany } = (useAuth() as any) || {};
-  const { hasCatalogAccess } = usePermissions();
+  const { maxCatalogItems } = usePermissions();
+  const [catalogVariationsCount, setCatalogVariationsCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (maxCatalogItems === null || !company?.id) {
+      setCatalogVariationsCount(null);
+      return;
+    }
+    let active = true;
+    supabase
+      .from("smoking_products")
+      .select("id", { count: "exact", head: true })
+      .eq("company_id", company.id)
+      .not("brand", "like", "__%")
+      .then(({ count }) => {
+        if (active && typeof count === "number") {
+          setCatalogVariationsCount(count);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [company?.id, maxCatalogItems]);
 
   // Aba ativa nas configurações
   const [activeTab, setActiveTab] = useState<"store" | "system" | "tutorials">("store");
@@ -572,12 +594,7 @@ export default function SettingsPage() {
                     <p className="text-xs text-white/50">Endereço público da tabela de valores e estoque para divulgar aos seus clientes</p>
                   </div>
                 </div>
-                {!hasCatalogAccess ? (
-                  <span className="text-[10px] bg-amber-500/15 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full font-semibold flex items-center gap-1.5">
-                    <Lock className="size-3" />
-                    Exclusivo SMK Pro
-                  </span>
-                ) : linkUnlocked ? (
+                {linkUnlocked ? (
                   <span className="text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full font-semibold flex items-center gap-1.5">
                     <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     Tabela Online Ativa
@@ -590,38 +607,32 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              {!hasCatalogAccess ? (
-                <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/[0.06] via-[#121214] to-[#0d0d0f] p-6 sm:p-8 text-center space-y-4">
-                  <div className="size-14 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-300 shadow-[0_0_25px_rgba(245,158,11,0.12)]">
-                    <Lock className="size-6" />
-                  </div>
-                  <div className="max-w-lg mx-auto space-y-2">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
-                      <Sparkles className="size-3" />
-                      Plano Atual: SMK Gestão
-                    </span>
-                    <h3 className="text-base sm:text-lg font-extrabold text-white">
-                      Libere o Catálogo Digital na Bio com o Plano SMK Pro
-                    </h3>
-                    <p className="text-xs text-white/60 leading-relaxed">
-                      O plano <strong>SMK Gestão</strong> inclui toda a operação interna (Kanban, Estoque, Financeiro, Fiado, Sócios e CRM). Para gerar seu link público sincronizado em tempo real com carrinho pronto no WhatsApp, faça upgrade para o <strong>SMK Pro</strong> (R$ {formatPlanBRL(SMK_PLANS.combo.priceCartao)}/mês no cartão ou R$ {formatPlanBRL(SMK_PLANS.combo.pricePix)}/mês no Pix).
+              {maxCatalogItems !== null && (
+                <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-amber-200 flex items-center gap-1.5">
+                      <Sparkles className="size-3.5 text-amber-400" />
+                      <span>
+                        {catalogVariationsCount !== null ? catalogVariationsCount : "—"} / {maxCatalogItems} variações usadas no Catálogo — Plano Gestão
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-white/55">
+                      Seu catálogo está ativo com limite de {maxCatalogItems} variações/sabores (unidades em estoque livres). Faça upgrade para o <strong>SMK Pro</strong> para catálogo ilimitado + promoções.
                     </p>
                   </div>
-
-                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2.5">
-                    <a
-                      href={getUpgradeToProWhatsAppUrl(storeName || company?.name)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl font-extrabold text-xs bg-white hover:bg-white/90 text-black shadow-[0_0_25px_rgba(255,255,255,0.25)] transition-all active:scale-95 cursor-pointer"
-                    >
-                      <Sparkles className="size-4" />
-                      <span>Fazer Upgrade para o SMK Pro no WhatsApp</span>
-                      <ExternalLink className="size-3.5" />
-                    </a>
-                  </div>
+                  <a
+                    href={getUpgradeToProWhatsAppUrl(storeName || company?.name, "Catálogo Ilimitado + Promoções")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-white/90 text-black font-extrabold text-[11px] shrink-0 transition-all active:scale-95"
+                  >
+                    <span>Virar Pro ({`R$ ${formatPlanBRL(SMK_PLANS.combo.priceCartao)}/mês`})</span>
+                    <ExternalLink className="size-3" />
+                  </a>
                 </div>
-              ) : !linkUnlocked ? (
+              )}
+
+              {!linkUnlocked ? (
                 <div className="rounded-2xl border border-dashed border-white/20 bg-[#121214] p-6 sm:p-8 text-center space-y-4">
                   <div className="size-14 mx-auto rounded-2xl bg-white/5 border border-white/15 flex items-center justify-center text-white shadow-[0_0_20px_rgba(255,255,255,0.08)]">
                     <Sparkles className="size-6 text-white animate-pulse" />

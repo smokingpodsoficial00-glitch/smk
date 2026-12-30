@@ -24,6 +24,7 @@ import {
 import { broadcastLiveCatalogSync } from "@/lib/categories";
 import { invalidateSaleCatalogCache } from "@/components/ManualSaleModal";
 import { invalidateFinanceCache } from "@/lib/financeCache";
+import { usePermissions } from "@/hooks/usePermissions";
 
 export interface StockEntryItem {
   id: string;
@@ -69,6 +70,7 @@ export function RegisterStockModal({
   costsMap = {},
   onSuccess
 }: RegisterStockModalProps) {
+  const { maxCatalogItems } = usePermissions();
   const targetCompanyId = companyId || "";
 
   // Lista de mercadorias que estão sendo registradas nesta remessa de compra
@@ -612,6 +614,33 @@ export function RegisterStockModal({
       const batchTotalRevenue = batchItems.reduce((acc, it) => acc + it.qty * it.unitSell, 0);
       const batchProjectedProfit = batchTotalRevenue - batchTotalInvested;
 
+      // Trava preventiva de limite de 25 variações no Plano Gestão (NUNCA bloqueia reposição de variações já cadastradas)
+      if (maxCatalogItems !== null) {
+        const existingVariationsCount = (products || []).filter(
+          (p) => !String(p?.brand || "").startsWith("__")
+        ).length;
+        let newVariationsToCreate = 0;
+        for (const item of batchItems) {
+          if (item.productId) continue;
+          const alreadyExistsLocal = (products || []).some(
+            (p) =>
+              String(p?.brand || "").trim().toLowerCase() === item.brand.trim().toLowerCase() &&
+              String(p?.name || "").trim().toLowerCase() === item.model.trim().toLowerCase() &&
+              String(p?.flavor || "").trim().toLowerCase() === item.flavor.trim().toLowerCase()
+          );
+          if (!alreadyExistsLocal) newVariationsToCreate += 1;
+        }
+        if (newVariationsToCreate > 0 && existingVariationsCount + newVariationsToCreate > maxCatalogItems) {
+          alert(
+            `Limite do Plano SMK Gestão atingido (${existingVariationsCount}/${maxCatalogItems} variações no catálogo).\n\n` +
+            `Este lote adicionaria ${newVariationsToCreate} nova(s) variação(ões). Você pode repor estoque nas variações já existentes ou fazer upgrade para o SMK Pro (ilimitado).`
+          );
+          setIsSubmitting(false);
+          isSubmittingRef.current = false;
+          return;
+        }
+      }
+
       // 1. Processa cada item único do lote
       for (const item of batchItems) {
         let existingId = item.productId;
@@ -682,7 +711,14 @@ export function RegisterStockModal({
             created_at: nowIso
           });
 
-          if (insErr) throw insErr;
+          if (insErr) {
+            if (String(insErr.message || "").includes("LIMIT_GESTAO_25_EXCEEDED")) {
+              throw new Error(
+                "Limite de 25 variações do Plano SMK Gestão atingido. Reposições em variações existentes continuam liberadas; faça upgrade para o SMK Pro para catálogo ilimitado."
+              );
+            }
+            throw insErr;
+          }
         }
 
         // Propaga o novo custo e preço de venda para TODAS as variantes do mesmo modelo (marca + modelo)

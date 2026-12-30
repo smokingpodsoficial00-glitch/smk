@@ -21,6 +21,7 @@ const SaasManagementDashboard = lazy(() => import('./components/SaasManagementDa
 const LandingPage = lazy(() => import('./pages/LandingPage').then(m => ({ default: m.LandingPage })));
 const CheckoutPage = lazy(() => import('./pages/CheckoutPage').then(m => ({ default: m.CheckoutPage })));
 import { MasterAdminGuard } from './components/auth/MasterAdminGuard';
+import { ProFeatureRouteGuard } from './components/auth/PlanUpgradeGate';
 
 import { AdminLayout } from './layouts/AdminLayout';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
@@ -130,7 +131,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'clientes',
-        element: <SuspenseWrap><CRMDashboard /></SuspenseWrap>,
+        element: (
+          <ProFeatureRouteGuard feature="crm">
+            <SuspenseWrap><CRMDashboard /></SuspenseWrap>
+          </ProFeatureRouteGuard>
+        ),
       },
       {
         path: 'atacado',
@@ -142,11 +147,19 @@ export const router = createBrowserRouter([
       },
       {
         path: 'marketing',
-        element: <SuspenseWrap><MarketingModule /></SuspenseWrap>,
+        element: (
+          <ProFeatureRouteGuard feature="marketing">
+            <SuspenseWrap><MarketingModule /></SuspenseWrap>
+          </ProFeatureRouteGuard>
+        ),
       },
       {
         path: 'socios',
-        element: <SuspenseWrap><FinanceDashboard initialTab="socios" /></SuspenseWrap>,
+        element: (
+          <ProFeatureRouteGuard feature="socios">
+            <SuspenseWrap><FinanceDashboard initialTab="socios" /></SuspenseWrap>
+          </ProFeatureRouteGuard>
+        ),
       },
       {
         path: 'tarefas',

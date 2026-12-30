@@ -9,7 +9,7 @@ export function AdminPlans() {
       name: SMK_PLANS.gestao.name,
       price: `R$ ${formatPlanBRL(SMK_PLANS.gestao.priceCartao)}`,
       period: '/mês cartão',
-      subtitle: `ou R$ ${formatPlanBRL(SMK_PLANS.gestao.pricePix)}/mês no Pix · Sem Catálogo na Bio`,
+      subtitle: `ou R$ ${formatPlanBRL(SMK_PLANS.gestao.pricePix)}/mês no Pix · Catálogo na Bio até 25 variações`,
       features: SMK_PLANS.gestao.features,
       popular: false,
       comingSoon: false,

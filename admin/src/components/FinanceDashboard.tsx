@@ -65,6 +65,7 @@ import { formatBRL } from "@/lib/cart";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { usePermissions } from "../hooks/usePermissions";
+import { PlanUpgradeGate } from "./auth/PlanUpgradeGate";
 import {
   loadWholesaleWorkspace,
   computeWholesaleFinanceKPIs,
@@ -1180,7 +1181,7 @@ export default function FinanceDashboard({
   initialTab?: "visao-geral" | "24h" | "patrimonio" | "socios" | "faturamento" | "dre" | "caixa" | "pro-labore" | "resultados";
 } = {}) {
   const { user, company, companyUser, loading: authLoading, signOut } = useAuth();
-  const { isSmokingPodsOfficial } = usePermissions();
+  const { isSmokingPodsOfficial, canAccessSocios } = usePermissions();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [wholesaleKPIs, setWholesaleKPIs] = useState<WholesaleFinanceKPIs | null>(null);
@@ -2970,9 +2971,13 @@ export default function FinanceDashboard({
         >
           <Users className="size-4" />
           <span>Sócios & Pró-Labore</span>
-          {!unified.capTable.isCapTableCalculable && (
+          {!canAccessSocios ? (
+            <span className="text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/35 px-1.5 py-0.5 rounded-full font-black">
+              PRO
+            </span>
+          ) : !unified.capTable.isCapTableCalculable ? (
             <span className="size-2 rounded-full bg-rose-400" title="Participação não calculável" />
-          )}
+          ) : null}
         </button>
 
         <button
@@ -4214,7 +4219,20 @@ export default function FinanceDashboard({
       )}
 
       {/* ━━━ ABA 3: SÓCIOS & PRÓ-LABORE (CAP TABLE OFICIAL, SALÁRIOS & EXTRATO DE MOVIMENTAÇÕES) ━━━ */}
-      {mainTab === "socios" && (
+      {mainTab === "socios" && !canAccessSocios && (
+        <PlanUpgradeGate
+          compact
+          featureName="Divisão de Sócios & Pró-Labore"
+          description="O módulo de Cap Table, divisão automática de lucros, aportes e retiradas por sócio é exclusivo do plano SMK Pro."
+          highlights={[
+            "Participação percentual automática por Capital Líquido",
+            "Registro de aportes, pró-labore e retiradas de lucro",
+            "Proteção automática do caixa de reposição de fornecedores",
+          ]}
+        />
+      )}
+
+      {mainTab === "socios" && canAccessSocios && (
         <div className="space-y-6">
           {/* Banner da Nova Regra Oficial */}
           <div className="p-5 bg-gradient-to-r from-emerald-500/10 via-black to-emerald-500/5 border border-emerald-500/30 rounded-2xl space-y-2">

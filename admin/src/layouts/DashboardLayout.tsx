@@ -3,12 +3,13 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { 
   LayoutDashboard, Package, PackageSearch, Users, Settings, CircleDollarSign, 
   Store, ChevronRight, LogOut, Megaphone, Scale, Compass, Crown, Sun, Moon, Menu, X, Smartphone, Bell,
-  Plus, MoreHorizontal, Briefcase
+  Plus, MoreHorizontal, Briefcase, Lock, AlertTriangle, ExternalLink
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { useStoreConfig } from '../lib/useStoreConfig';
+import { getPlanCheckoutAction } from '../lib/plans';
 import { SystemTourGuide } from '../components/tour/SystemTourGuide';
 import { FloatingSupportButton } from '../components/FloatingSupportButton';
 import { MobilePushSetupModal } from '../components/MobilePushSetupModal';
@@ -22,7 +23,7 @@ export function DashboardLayout() {
   const { theme, toggleTheme } = useTheme();
   const { config } = useStoreConfig();
   const { company, companyUser, signOut } = useAuth();
-  const { canAccess } = usePermissions();
+  const { canAccess, activePlan, canAccessCRM, canAccessMarketing, subscriptionStatus } = usePermissions();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -157,7 +158,17 @@ export function DashboardLayout() {
               }
             >
               <Users className="size-4 shrink-0" />
-              {!collapsed && <span className="truncate">CRM</span>}
+              {!collapsed && (
+                <span className="truncate flex items-center gap-2">
+                  <span>CRM</span>
+                  {!canAccessCRM && (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-full font-black">
+                      <Lock className="size-2.5" />
+                      PRO
+                    </span>
+                  )}
+                </span>
+              )}
             </NavLink>
           )}
 
@@ -182,9 +193,16 @@ export function DashboardLayout() {
               {!collapsed && (
                 <span className="truncate flex items-center gap-2">
                   Marketing
-                  <span className="text-[9px] bg-white/10 text-white border border-white/20 px-1.5 py-0.5 rounded-full font-bold shadow-sm">
-                    VIP
-                  </span>
+                  {!canAccessMarketing ? (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-full font-black">
+                      <Lock className="size-2.5" />
+                      PRO
+                    </span>
+                  ) : (
+                    <span className="text-[9px] bg-white/10 text-white border border-white/20 px-1.5 py-0.5 rounded-full font-bold shadow-sm">
+                      VIP
+                    </span>
+                  )}
                 </span>
               )}
             </NavLink>
@@ -615,6 +633,46 @@ export function DashboardLayout() {
 
       {/* ━━━ CONTEÚDO PRINCIPAL (100% da Largura no Mobile) ━━━━━━━━━━━━━━━━ */}
       <main className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0">
+        {(subscriptionStatus.phase === 'expiring_soon' || subscriptionStatus.phase === 'grace_period') && (() => {
+          const renewAction = getPlanCheckoutAction(activePlan, {
+            storeName: company?.name,
+            email: company?.email,
+            phone: company?.phone,
+          });
+          const isGrace = subscriptionStatus.phase === 'grace_period';
+          const msg = isGrace
+            ? `Mensalidade vencida${subscriptionStatus.expiresAtLabel ? ` em ${subscriptionStatus.expiresAtLabel}` : ''} — regularize em até 48h para evitar pausa automática do painel e do catálogo.`
+            : subscriptionStatus.daysRemaining === 0
+            ? 'Sua assinatura vence hoje — regularize para manter sua loja operando sem interrupções.'
+            : `Sua assinatura vence em ${subscriptionStatus.daysRemaining} ${subscriptionStatus.daysRemaining === 1 ? 'dia' : 'dias'}${subscriptionStatus.expiresAtLabel ? ` (${subscriptionStatus.expiresAtLabel})` : ''}.`;
+          return (
+            <div
+              className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 ${
+                isGrace
+                  ? 'bg-red-500/15 border-red-500/35 text-red-200'
+                  : 'bg-amber-500/15 border-amber-500/35 text-amber-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className={`size-4 shrink-0 ${isGrace ? 'text-red-400' : 'text-amber-400'}`} />
+                <span className="font-semibold leading-snug">{msg}</span>
+              </div>
+              <a
+                href={renewAction.url}
+                target="_blank"
+                rel="noreferrer"
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-extrabold text-[11px] shrink-0 transition-all active:scale-95 ${
+                  isGrace
+                    ? 'bg-red-500 hover:bg-red-400 text-white'
+                    : 'bg-amber-400 hover:bg-amber-300 text-black'
+                }`}
+              >
+                <span>Renovar Agora</span>
+                <ExternalLink className="size-3" />
+              </a>
+            </div>
+          );
+        })()}
         <Outlet />
       </main>
 

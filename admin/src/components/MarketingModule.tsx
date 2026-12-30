@@ -176,6 +176,12 @@ export default function MarketingModule() {
   const consecutiveFailuresRef = useRef(0);
 
   const checkWhatsAppStatus = async () => {
+    if (!canUseWhatsAppEngine) {
+      setBackendOnline(false);
+      setWhatsAppConnected(false);
+      setQrCodeImageUrl(null);
+      return;
+    }
     if (isCheckingStatusRef.current) return;
     isCheckingStatusRef.current = true;
     try {
@@ -232,6 +238,10 @@ export default function MarketingModule() {
 
   // Ação explícita do usuário: "Conectar WhatsApp" (com tolerância a oscilação de túnel)
   const handleStartConnectWhatsApp = async () => {
+    if (!canUseWhatsAppEngine) {
+      alert('O motor de conexão WhatsApp (QR Code) dedicado para sua loja está em implantação na nuvem 24h. Por enquanto você pode usar as listas e templates normalmente.');
+      return;
+    }
     setIsQrModalOpen(true);
     setQrLoading(true);
     consecutiveFailuresRef.current = 0;
