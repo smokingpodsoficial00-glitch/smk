@@ -14,7 +14,7 @@
  *   sem adicionar headers customizados (`x-company-id`) que bloqueariam o preflight CORS nos túneis.
  */
 export const OFFICIAL_BACKEND_COMPANY_ID = 'd7e1c479-32b4-40b8-b2d7-42fe4db1f8b5';
-export const OFFICIAL_CLOUDFLARE_TUNNEL = 'https://stated-conventions-chan-jackie.trycloudflare.com';
+export const OFFICIAL_CLOUDFLARE_TUNNEL = 'https://dictionaries-ultram-yourself-providing.trycloudflare.com';
 
 function getDedicatedMultitenantWhatsAppUrl(): string {
   const raw = String((import.meta as any).env?.VITE_MULTITENANT_WHATSAPP_URL || '').trim();
